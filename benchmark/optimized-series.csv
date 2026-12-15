@@ -1,0 +1,5 @@
+Equations,Plugin,Runs,LP open ms,Reading switch ms,Edit sync ms,Edit frame ms,Edit frame p95 ms,Warm RSS MiB,LP RSS MiB,Reading RSS MiB,LP RSS change MiB,Reading RSS change MiB,LP JS heap MiB,Reading JS heap MiB
+100,pandoc-crossref-renderer,3,78.0,56.5,3.8,16.8,33.3,254.1,256.8,257.7,2.0,3.0,19.0,21.0
+500,pandoc-crossref-renderer,3,84.1,71.2,3.6,16.9,33.4,256.5,259.1,277.0,2.5,20.5,19.5,23.4
+1000,pandoc-crossref-renderer,3,91.5,159.0,3.7,16.5,18.2,258.5,261.8,294.4,3.4,35.9,20.2,24.6
+5000,pandoc-crossref-renderer,3,166.7,207.5,5.0,16.7,35.6,271.2,282.4,342.9,11.1,70.6,25.4,31.9

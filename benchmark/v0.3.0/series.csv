@@ -1,0 +1,9 @@
+Equations,Plugin,Runs,LP open ms,Reading switch ms,Edit sync ms,Edit frame ms,Edit frame p95 ms,Warm RSS MiB,LP RSS MiB,Reading RSS MiB,LP RSS change MiB,Reading RSS change MiB,LP JS heap MiB,Reading JS heap MiB
+100,turboref,3,77.8,83.1,5.7,16.6,32.0,262.2,264.9,267.2,2.3,4.6,19.1,21.0
+100,pandoc-crossref-renderer,3,74.3,56.8,3.7,16.7,25.6,254.2,256.6,257.7,2.3,3.4,19.0,21.0
+500,turboref,3,96.7,160.7,11.0,17.2,32.8,264.7,267.6,277.2,3.0,12.5,19.5,23.6
+500,pandoc-crossref-renderer,3,81.3,74.1,3.9,16.6,18.2,255.8,258.6,275.5,2.6,19.8,19.3,23.2
+1000,turboref,3,108.2,175.5,15.8,20.3,40.3,266.7,271.8,304.3,5.1,37.4,20.0,24.8
+1000,pandoc-crossref-renderer,3,74.6,156.6,4.1,16.4,21.9,258.7,261.4,293.9,2.9,35.4,19.7,24.1
+5000,turboref,3,192.8,261.9,52.0,57.2,80.3,279.6,296.3,357.8,16.3,78.5,24.4,31.0
+5000,pandoc-crossref-renderer,3,85.5,207.7,3.9,16.6,33.2,271.1,278.9,340.3,7.6,69.2,22.8,29.1

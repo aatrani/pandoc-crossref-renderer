@@ -1,0 +1,45 @@
+.pcr-ref a {
+  color: var(--link-color);
+  cursor: pointer;
+  text-decoration: none;
+}
+.pcr-ref a:hover {
+  text-decoration: underline;
+}
+.pcr-label {
+  color: var(--text-normal);
+  font-variant-numeric: tabular-nums;
+}
+.pcr-label.pcr-eq {
+  float: right;
+  margin-inline-start: 1em;
+}
+.pcr-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.pcr-row > .math {
+  overflow-x: auto;
+}
+.markdown-rendered p:has(> .pcr-eq:only-child) {
+  display: flow-root;
+  margin-block: 0;
+}
+.pcr-fig {
+  display: block;
+  text-align: center;
+}
+.pcr-fig,
+.pcr-tbl {
+  font-size: 0.95em;
+  font-style: italic;
+}
+.pcr-sec {
+  margin-inline-end: 0.32em;
+}
+.pcr-warning,
+.pcr-ref .pcr-warning {
+  color: var(--text-error);
+  text-decoration: underline wavy;
+}

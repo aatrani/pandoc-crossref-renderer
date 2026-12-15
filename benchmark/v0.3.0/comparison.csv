@@ -1,0 +1,9 @@
+Equations,Plugin,Live Preview ms,Reading switch ms,Typing sync ms,Typing median ms,Typing p95 ms,Alternating median ms,Live RSS MiB,Reading RSS MiB
+100,pandoc-crossref-renderer,74.3,56.8,2.2,16.5,17.2,16.7,256.6,257.7
+100,turboref,77.8,83.1,3.8,16.7,33.3,16.6,264.9,267.2
+500,pandoc-crossref-renderer,81.3,74.1,2.3,16.8,17.1,16.6,258.6,275.5
+500,turboref,96.7,160.7,7.6,16.6,32.5,17.2,267.6,277.2
+1000,pandoc-crossref-renderer,74.6,156.6,2.4,16.9,33.2,16.4,261.4,293.9
+1000,turboref,108.2,175.5,12.0,17.4,37.7,20.3,271.8,304.3
+5000,pandoc-crossref-renderer,85.5,207.7,2.3,16.8,32.4,16.6,278.9,340.3
+5000,turboref,192.8,261.9,48.0,51.9,70.1,57.2,296.3,357.8
