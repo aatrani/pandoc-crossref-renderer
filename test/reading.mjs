@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { JSDOM } from "jsdom";
+import { JSDOM } from "./dom.mjs";
 import { build } from "../src/index.ts";
 import { candidate, reading } from "../src/reading.ts";
 import { ReadingCache } from "../src/reading-cache.ts";

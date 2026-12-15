@@ -4,18 +4,24 @@ import { defaults, kinds, type Options, type Definition } from "./model.ts";
 export function build(
   source: string,
   settings: Options = defaults,
-  yaml: (s: string) => any = () => ({}),
+  yaml: (s: string) => unknown = () => ({}),
 ) {
   const { defs, refs, header, protectedSpans, unclosed } = parse(source);
   const options = { ...settings };
-  let meta: any = {};
+  let meta: Record<string, unknown> = {};
   if (header)
     try {
-      meta = yaml(header.split("\n").slice(1, -1).join("\n")) ?? {};
-    } catch {}
+      const parsed = yaml(header.split("\n").slice(1, -1).join("\n"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        meta = parsed as Record<string, unknown>;
+    } catch {
+      // Incomplete frontmatter during editing should preserve user defaults.
+      meta = {};
+    }
   for (const k of kinds) {
     const value = meta[(k === "eq" ? "eqn" : k) + "Prefix"];
-    const [one, many] = Array.isArray(value) ? value : [value];
+    const values: readonly unknown[] = Array.isArray(value) ? value : [value];
+    const [one, many] = values;
     if (typeof one === "string") options[`${k}Prefix`] = one;
     if (typeof many === "string") options[`${k}Plural`] = many;
   }

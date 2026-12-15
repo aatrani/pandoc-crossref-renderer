@@ -1,0 +1,42 @@
+name: Build and attest plugin
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check tag and version
+        run: |
+          test "$GITHUB_REF_NAME" = "$(node -p "require('./manifest.json').version")"
+          test "$GITHUB_REF_NAME" = "$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm test
+      - name: Rebuild and compare with tagged files
+        run: |
+          rm main.js
+          npm run build
+          git diff --exit-code -- main.js manifest.json styles.css
+          sha256sum main.js manifest.json styles.css
+      - uses: actions/attest@v4
+        with:
+          create-storage-record: false
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css

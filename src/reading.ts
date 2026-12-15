@@ -1,5 +1,5 @@
 import type { Index } from "./index.ts";
-import { label, reference, enabled, type Jump } from "./render.ts";
+import { label, reference, enabled, span, type Jump } from "./render.ts";
 export function candidate(root: HTMLElement) {
   const text = root.textContent ?? "";
   return (
@@ -73,7 +73,7 @@ export function reading(
           (!d.id || h.textContent?.includes(d.raw.trim())),
       );
       heading?.prepend(label(doc, d, i), " ");
-      if (d.id) add(d.raw, () => doc.createElement("span"));
+      if (d.id) add(d.raw, () => span(doc));
     } else add(d.raw, () => label(doc, d, i));
   }
   for (const r of refs)
@@ -99,11 +99,11 @@ export function reading(
     for (const m of text.matchAll(matcher)) {
       const create = byText.get(m[0])?.pop();
       if (!create) continue;
-      if (m.index! > offset) fragment.append(text.slice(offset, m.index));
+      if (m.index > offset) fragment.append(text.slice(offset, m.index));
       const widget = create();
       fragment.append(widget);
       if (widget.classList.contains("pcr-eq")) equations.push(widget);
-      offset = m.index! + m[0].length;
+      offset = m.index + m[0].length;
     }
     if (!offset) continue;
     if (offset < text.length) fragment.append(text.slice(offset));
@@ -111,12 +111,15 @@ export function reading(
     for (const widget of equations) {
       const previous = widget.previousElementSibling;
       if (previous?.matches(".math-block,.math.is-block")) {
-        const row = doc.createElement("span");
+        const row = span(doc);
         row.className = "pcr-row";
         previous.before(row);
         row.append(previous, widget);
-      } else if (widget.matches("p > :only-child")) standalone?.(widget);
+      } else if (widget.matches("p > :only-child")) {
+        widget.parentElement?.classList.add("pcr-equation-line");
+        standalone?.(widget);
+      }
     }
   }
 }
-const marker = /\[@[^\[\]\n]+\]|\{#[^{}\s]+\}/g;
+const marker = /\[@[^[\]\n]+\]|\{#[^{}\s]+\}/g;

@@ -21,6 +21,10 @@ import { alignEquation } from "./alignment.ts";
 import type { Definition, Reference } from "./model.ts";
 
 type Current = (state: EditorState) => Snapshot;
+// The local range set contains only decorations created by additions().
+function tokenOf(mark: Decoration) {
+  return (mark.spec as { token: Definition | Reference }).token;
+}
 
 class Inline extends WidgetType {
   private static cleanup = new WeakMap<HTMLElement, () => void>();
@@ -153,7 +157,7 @@ function reveal(state: EditorState, s: Snapshot, all: DecorationSet) {
         filterFrom: from,
         filterTo: to,
         filter: (x, y, m) =>
-          x < from || y > to || "kind" in m.spec.token !== definition,
+          x < from || y > to || "kind" in tokenOf(m) !== definition,
       });
     }
   }
@@ -295,7 +299,7 @@ export function editorField(
           all = all.map(tr.changes);
           if (dirty)
             all = all.update({
-              filter: (a, b, m) => !affected(dirty, a, b, m.spec.token),
+              filter: (a, b, m) => !affected(dirty, a, b, tokenOf(m)),
               add: additions(tr.state, s.index, current, dirty),
               sort: true,
             });

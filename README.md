@@ -24,6 +24,18 @@ Document YAML overrides plugin defaults for `eqnPrefix`, `figPrefix`, `tblPrefix
 
 ## Build and develop
 
+### Verify a release
+
+Starting with 0.4.1, the tag workflow rebuilds the JavaScript bundle and checks it against the tagged source before creating GitHub build provenance. Download the three individual release files into an empty directory. With the GitHub CLI installed, verify each file there.
+
+~~~sh
+gh attestation verify main.js --repo aatrani/pandoc-crossref-renderer
+gh attestation verify styles.css --repo aatrani/pandoc-crossref-renderer
+gh attestation verify manifest.json --repo aatrani/pandoc-crossref-renderer
+~~~
+
+### Local development
+
 Use Node 24 and npm. Run `npm ci`, `npm test`, then `npm run build` from the repository root. The build type-checks and bundles to main.js. Copy the three install files into a test vault and reload after each build. The project uses the official API types and leaves Obsidian and CodeMirror external.
 
 For integration testing run `PANDOC_TEST=1 npm test` on Linux with both executables on PATH. In Windows PowerShell use `$env:PANDOC_TEST=1; npm test` with Pandoc in the default WSL distribution and the filter in ~/.cabal/bin. The integration test compares plain text equation numbers, a figure caption and single and grouped references. The local test passed with Pandoc 3.1.3 and a filter built against 3.7.0.2, which reports an unsupported version combination. Use matching versions for production.

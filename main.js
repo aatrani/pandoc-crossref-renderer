@@ -100,7 +100,10 @@ function parse(source, fragment = false) {
   body = body.replace(
     /^ {0,3}(\x60{3,}|~{3,})[^\n]*(?:\n|$)[\s\S]*?(?:^ {0,3}\1[\x60~]*[ \t]*\r?$|(?![\s\S]))/gm,
     protect
-  ).replace(/(?<!\x60)(\x60+)(?!\x60)[\s\S]*?(?<!\x60)\1(?!\x60)/g, protect);
+  ).replace(
+    /(^|[^\x60])(\x60+)(?!\x60)[\s\S]*?[^\x60]\2(?!\x60)/g,
+    (whole, prefix, ticks, offset2) => prefix + protect(whole.slice(prefix.length), ticks, offset2 + prefix.length)
+  );
   const lines = body.split("\n");
   let offset = 0, math = -1, close = -1;
   for (let line = 0; line < lines.length; line++) {
@@ -123,7 +126,8 @@ function parse(source, fragment = false) {
     const base = offset;
     offset += lines[line].length + 1;
     let rest = s;
-    for (const m of s.matchAll(/(?<!\\)\$\$/g)) {
+    for (const m of s.matchAll(/\$\$/g)) {
+      if (s[m.index - 1] === "\\") continue;
       if (math < 0) math = base + m.index;
       else {
         close = base + m.index + 2;
@@ -181,8 +185,9 @@ function parse(source, fragment = false) {
       );
     }
     for (const m of rest.matchAll(
-      /(?<!\\)\[@(?:eq|fig|tbl|sec):[^\s;\[\]\0]+(?:\s*;\s*@(?:eq|fig|tbl|sec):[^\s;\[\]\0]+)*\]/g
+      /\[@(?:eq|fig|tbl|sec):[^\s;[\]\0]+(?:\s*;\s*@(?:eq|fig|tbl|sec):[^\s;[\]\0]+)*\]/g
     )) {
+      if (rest[m.index - 1] === "\\") continue;
       const from = base + m.index;
       refs.push({
         raw: m[0],
@@ -247,12 +252,16 @@ function build(source, settings = defaults, yaml = () => ({})) {
   let meta = {};
   if (header)
     try {
-      meta = yaml(header.split("\n").slice(1, -1).join("\n")) ?? {};
+      const parsed = yaml(header.split("\n").slice(1, -1).join("\n"));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        meta = parsed;
     } catch {
+      meta = {};
     }
   for (const k of kinds) {
     const value = meta[(k === "eq" ? "eqn" : k) + "Prefix"];
-    const [one, many] = Array.isArray(value) ? value : [value];
+    const values = Array.isArray(value) ? value : [value];
+    const [one, many] = values;
     if (typeof one === "string") options[`${k}Prefix`] = one;
     if (typeof many === "string") options[`${k}Plural`] = many;
   }
@@ -399,11 +408,11 @@ function splice(s, old, doc, changes, build2) {
   }))
     return { index: i, map };
   const spans = [];
-  for (const span of i.protectedSpans) {
-    const x = s.map.mapPos(span.from), y = s.map.mapPos(span.to);
+  for (const span2 of i.protectedSpans) {
+    const x = s.map.mapPos(span2.from), y = s.map.mapPos(span2.to);
     if (x <= to && y >= from) {
       if (x < from || y > to || i.unclosed) return full();
-    } else spans.push({ from: map.mapPos(span.from), to: map.mapPos(span.to) });
+    } else spans.push({ from: map.mapPos(span2.from), to: map.mapPos(span2.to) });
   }
   if (parse(before, true).unclosed) return full();
   const line = old.lineAt(from).number - 1;
@@ -523,16 +532,19 @@ function format(ids, index) {
 }
 
 // src/render.ts
+function span(doc) {
+  return doc.createDocumentFragment().createSpan();
+}
 function enabled(ids, i) {
   return ids.every((id) => i.options[kindOf(id)]);
 }
 function reference(doc, ids, i, jump) {
-  const el = doc.createElement("span");
+  const el = span(doc);
   el.className = "pcr-ref";
   el.title = ids.join("; ");
   for (const p of format(ids, i)) {
     const d = i.lookup.get(p.id);
-    const part = doc.createElement(d ? "a" : "span");
+    const part = el.createEl(d ? "a" : "span");
     part.textContent = p.text;
     if (p.warning && i.options.warn) part.className = "pcr-warning";
     if (p.id) part.title = p.id + (d ? "\n" + d.title : " (unresolved)");
@@ -549,12 +561,11 @@ function reference(doc, ids, i, jump) {
         if (e.key === "Enter") part.click();
       };
     }
-    el.append(part);
   }
   return el;
 }
 function label(doc, d, i) {
-  const el = doc.createElement("span");
+  const el = span(doc);
   el.className = "pcr-label pcr-" + d.kind;
   el.textContent = caption(d, i.options);
   el.title = d.id;
@@ -567,6 +578,9 @@ function label(doc, d, i) {
 }
 
 // src/decorations.ts
+function tokenOf(mark) {
+  return mark.spec.token;
+}
 var _Inline = class _Inline extends import_view.WidgetType {
   constructor(token, current, visibleIndex) {
     super();
@@ -665,7 +679,7 @@ function reveal(state, s, all) {
       marks = marks.update({
         filterFrom: from,
         filterTo: to,
-        filter: (x, y, m) => x < from || y > to || "kind" in m.spec.token !== definition
+        filter: (x, y, m) => x < from || y > to || "kind" in tokenOf(m) !== definition
       });
     }
   }
@@ -768,7 +782,7 @@ function editorField(index, active) {
         all = all.map(tr.changes);
         if (dirty)
           all = all.update({
-            filter: (a, b, m) => !affected(dirty, a, b, m.spec.token),
+            filter: (a, b, m) => !affected(dirty, a, b, tokenOf(m)),
             add: additions(tr.state, s.index, current, dirty),
             sort: true
           });
@@ -842,7 +856,7 @@ function reading(root, i, start2, end, jump, standalone) {
         (h) => !h.querySelector(".pcr-sec") && (!d.id || h.textContent?.includes(d.raw.trim()))
       );
       heading?.prepend(label(doc, d, i), " ");
-      if (d.id) add(d.raw, () => doc.createElement("span"));
+      if (d.id) add(d.raw, () => span(doc));
     } else add(d.raw, () => label(doc, d, i));
   }
   for (const r of refs)
@@ -874,15 +888,18 @@ function reading(root, i, start2, end, jump, standalone) {
     for (const widget of equations) {
       const previous = widget.previousElementSibling;
       if (previous?.matches(".math-block,.math.is-block")) {
-        const row = doc.createElement("span");
+        const row = span(doc);
         row.className = "pcr-row";
         previous.before(row);
         row.append(previous, widget);
-      } else if (widget.matches("p > :only-child")) standalone?.(widget);
+      } else if (widget.matches("p > :only-child")) {
+        widget.parentElement?.classList.add("pcr-equation-line");
+        standalone?.(widget);
+      }
     }
   }
 }
-var marker = /\[@[^\[\]\n]+\]|\{#[^{}\s]+\}/g;
+var marker = /\[@[^[\]\n]+\]|\{#[^{}\s]+\}/g;
 
 // src/reading-cache.ts
 var ReadingCache = class {
@@ -929,55 +946,68 @@ var ReadingCache = class {
 
 // src/settings.ts
 var import_obsidian2 = require("obsidian");
+var names = {
+  eq: "Equations",
+  fig: "Figures",
+  tbl: "Tables",
+  sec: "Sections",
+  live: "Live Preview",
+  reading: "Reading view",
+  warn: "Highlight unresolved references",
+  equation: "Display equation",
+  eqRef: "Inline equation number",
+  figCaption: "Figure caption",
+  tblCaption: "Table caption",
+  pair: "Pair separator",
+  range: "Range separator",
+  eqPrefix: "Equation singular prefix",
+  eqPlural: "Equation plural prefix",
+  figPrefix: "Figure singular prefix",
+  figPlural: "Figure plural prefix",
+  tblPrefix: "Table singular prefix",
+  tblPlural: "Table plural prefix",
+  secPrefix: "Section singular prefix",
+  secPlural: "Section plural prefix"
+};
 var Settings = class extends import_obsidian2.PluginSettingTab {
   constructor(owner) {
     super(owner.app, owner);
     __publicField(this, "owner", owner);
   }
+  getSettingDefinitions() {
+    return Object.entries(names).map(([key, name]) => ({
+      name,
+      desc: ["equation", "eqRef", "figCaption", "tblCaption"].includes(key) ? "Use {n} for the number and {text} for caption text." : void 0,
+      control: {
+        key,
+        type: typeof this.getControlValue(key) === "boolean" ? "toggle" : "text"
+      }
+    }));
+  }
+  getControlValue(key) {
+    return this.owner.options[key];
+  }
+  async setControlValue(key, value) {
+    if (!Object.hasOwn(defaults, key) || typeof value !== typeof this.getControlValue(key))
+      return;
+    this.owner.options = { ...this.owner.options, [key]: value };
+    await this.owner.refresh();
+  }
+  // Older Obsidian versions call display directly.
   display() {
-    const el = this.containerEl;
-    el.empty();
-    const o = this.owner.options;
-    const names = {
-      eq: "Equations",
-      fig: "Figures",
-      tbl: "Tables",
-      sec: "Sections",
-      live: "Live Preview",
-      reading: "Reading view",
-      warn: "Highlight unresolved references"
-    };
-    for (const key of Object.keys(names)) {
-      new import_obsidian2.Setting(el).setName(names[key]).addToggle(
-        (t) => t.setValue(o[key]).onChange(async (v) => {
-          o[key] = v;
-          await this.owner.refresh();
-        })
-      );
-    }
-    el.createEl("p", {
-      text: "Use {n} for the number and {text} for caption text. Reopen Reading view after changes."
-    });
-    const fields = {
-      equation: "Display equation",
-      eqRef: "Inline equation number",
-      figCaption: "Figure caption",
-      tblCaption: "Table caption",
-      pair: "Pair separator",
-      range: "Range separator"
-    };
-    for (const k of kinds) {
-      fields[`${k}Prefix`] = names[k] + " singular prefix";
-      fields[`${k}Plural`] = names[k] + " plural prefix";
-    }
-    for (const [key, name] of Object.entries(fields)) {
-      const values = o;
-      new import_obsidian2.Setting(el).setName(name).addText(
-        (t) => t.setValue(String(values[key])).onChange(async (v) => {
-          values[key] = v;
-          await this.owner.refresh();
-        })
-      );
+    this.containerEl.empty();
+    for (const { name, desc, control } of this.getSettingDefinitions()) {
+      const row = new import_obsidian2.Setting(this.containerEl).setName(name);
+      if (typeof desc === "string") row.setDesc(desc);
+      const value = this.getControlValue(control.key);
+      if (typeof value === "boolean")
+        row.addToggle(
+          (t) => t.setValue(value).onChange((v) => this.setControlValue(control.key, v))
+        );
+      else
+        row.addText(
+          (t) => t.setValue(String(value)).onChange((v) => this.setControlValue(control.key, v))
+        );
     }
   }
 };
@@ -1010,7 +1040,7 @@ var Suggest = class extends import_obsidian3.EditorSuggest {
     const { editor, start: start2, end } = this.context;
     const line = editor.getLine(start2.line);
     const open = /\[[^\]]*$/.test(line.slice(0, start2.ch));
-    const close = /^[^\[]*?\]/.test(line.slice(end.ch));
+    const close = /^[^[]*?\]/.test(line.slice(end.ch));
     editor.replaceRange(
       (open ? "" : "[") + "@" + d.id + (close ? "" : "]"),
       start2,

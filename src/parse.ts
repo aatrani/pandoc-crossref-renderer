@@ -18,7 +18,12 @@ export function parse(source: string, fragment = false) {
       /^ {0,3}(\x60{3,}|~{3,})[^\n]*(?:\n|$)[\s\S]*?(?:^ {0,3}\1[\x60~]*[ \t]*\r?$|(?![\s\S]))/gm,
       protect,
     )
-    .replace(/(?<!\x60)(\x60+)(?!\x60)[\s\S]*?(?<!\x60)\1(?!\x60)/g, protect);
+    .replace(
+      /(^|[^\x60])(\x60+)(?!\x60)[\s\S]*?[^\x60]\2(?!\x60)/g,
+      (whole: string, prefix: string, ticks: string, offset: number) =>
+        prefix +
+        protect(whole.slice(prefix.length), ticks, offset + prefix.length),
+    );
   const lines = body.split("\n");
   let offset = 0,
     math = -1,
@@ -49,10 +54,11 @@ export function parse(source: string, fragment = false) {
       });
     }
     let rest = s;
-    for (const m of s.matchAll(/(?<!\\)\$\$/g)) {
-      if (math < 0) math = base + m.index!;
+    for (const m of s.matchAll(/\$\$/g)) {
+      if (s[m.index - 1] === "\\") continue;
+      if (math < 0) math = base + m.index;
       else {
-        close = base + m.index! + 2;
+        close = base + m.index + 2;
         if (math < base) protectedSpans.push({ from: math, to: close });
         const label = body
           .slice(close)
@@ -111,9 +117,10 @@ export function parse(source: string, fragment = false) {
       );
     }
     for (const m of rest.matchAll(
-      /(?<!\\)\[@(?:eq|fig|tbl|sec):[^\s;\[\]\0]+(?:\s*;\s*@(?:eq|fig|tbl|sec):[^\s;\[\]\0]+)*\]/g,
+      /\[@(?:eq|fig|tbl|sec):[^\s;[\]\0]+(?:\s*;\s*@(?:eq|fig|tbl|sec):[^\s;[\]\0]+)*\]/g,
     )) {
-      const from = base + m.index!;
+      if (rest[m.index - 1] === "\\") continue;
+      const from = base + m.index;
       refs.push({
         raw: m[0],
         from,

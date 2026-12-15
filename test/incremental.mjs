@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "@codemirror/state";
-import { JSDOM } from "jsdom";
+import { JSDOM } from "./dom.mjs";
 import { parse } from "yaml";
 import { editorField, decorations, viewportMarks } from "../src/decorations.ts";
 import { materialize } from "../src/incremental.ts";

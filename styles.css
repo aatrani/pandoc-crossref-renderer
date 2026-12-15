@@ -22,7 +22,7 @@
 .pcr-row > .math {
   overflow-x: auto;
 }
-.markdown-rendered p:has(> .pcr-eq:only-child) {
+.markdown-rendered p.pcr-equation-line {
   display: flow-root;
   margin-block: 0;
 }
@@ -41,5 +41,5 @@
 .pcr-warning,
 .pcr-ref .pcr-warning {
   color: var(--text-error);
-  text-decoration: underline wavy;
+  border-bottom: 1px dotted currentColor;
 }

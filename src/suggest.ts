@@ -36,7 +36,7 @@ export class Suggest extends EditorSuggest<Definition> {
     const { editor, start, end } = this.context;
     const line = editor.getLine(start.line);
     const open = /\[[^\]]*$/.test(line.slice(0, start.ch));
-    const close = /^[^\[]*?\]/.test(line.slice(end.ch));
+    const close = /^[^[]*?\]/.test(line.slice(end.ch));
     editor.replaceRange(
       (open ? "" : "[") + "@" + d.id + (close ? "" : "]"),
       start,

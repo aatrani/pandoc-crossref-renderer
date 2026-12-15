@@ -2,16 +2,19 @@ import { caption, format } from "./format.ts";
 import type { Index } from "./index.ts";
 import { kindOf, type Definition } from "./model.ts";
 export type Jump = (d: Definition) => void;
+export function span(doc: Document) {
+  return doc.createDocumentFragment().createSpan();
+}
 export function enabled(ids: string[], i: Index) {
   return ids.every((id) => i.options[kindOf(id)]);
 }
 export function reference(doc: Document, ids: string[], i: Index, jump: Jump) {
-  const el = doc.createElement("span");
+  const el = span(doc);
   el.className = "pcr-ref";
   el.title = ids.join("; ");
   for (const p of format(ids, i)) {
     const d = i.lookup.get(p.id);
-    const part = doc.createElement(d ? "a" : "span");
+    const part = el.createEl(d ? "a" : "span");
     part.textContent = p.text;
     if (p.warning && i.options.warn) part.className = "pcr-warning";
     if (p.id) part.title = p.id + (d ? "\n" + d.title : " (unresolved)");
@@ -28,12 +31,11 @@ export function reference(doc: Document, ids: string[], i: Index, jump: Jump) {
         if (e.key === "Enter") part.click();
       };
     }
-    el.append(part);
   }
   return el;
 }
 export function label(doc: Document, d: Definition, i: Index) {
-  const el = doc.createElement("span");
+  const el = span(doc);
   el.className = "pcr-label pcr-" + d.kind;
   el.textContent = caption(d, i.options);
   el.title = d.id;
