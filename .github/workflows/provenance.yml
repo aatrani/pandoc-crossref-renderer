@@ -1,8 +1,9 @@
 name: Build and attest plugin
 on:
+  workflow_dispatch:
   push:
     tags:
-      - '[0-9]+.[0-9]+.[0-9]+'
+      - '*.*.*'
 
 permissions:
   contents: read
@@ -11,20 +12,27 @@ permissions:
 
 jobs:
   attest:
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           package-manager-cache: false
       - name: Check tag and version
         run: |
-          test "$GITHUB_REF_NAME" = "$(node -p "require('./manifest.json').version")"
-          test "$GITHUB_REF_NAME" = "$(node -p "require('./package.json').version")"
+          version=$(node -p "require('./manifest.json').version")
+          test "$version" = "$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "$version"
+          else
+            git diff --exit-code "refs/tags/$version" HEAD -- . ':(exclude).github/workflows/provenance.yml'
+          fi
       - run: npm ci
       - run: npm test
       - name: Rebuild and compare with tagged files
