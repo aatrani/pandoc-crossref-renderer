@@ -86,10 +86,14 @@ var defaults = {
 var kindOf = (id) => id.split(":")[0];
 
 // src/parse.ts
-function parse(source, fragment = false) {
+function frontmatter(source) {
+  const match = source.match(
+    /^---[ \t]*\r?\n[\s\S]*?^(?:---|\.\.\.)[ \t]*\r?$/m
+  );
+  return match?.index === 0 ? match[0] : "";
+}
+function parse(source, fragment = false, auto = false, header = fragment ? "" : frontmatter(source), autoSections = false) {
   const defs = [], refs = [];
-  const yaml = fragment ? null : source.match(/^---[ \t]*\r?\n[\s\S]*?^(?:---|\.\.\.)[ \t]*\r?$/m);
-  const header = yaml?.index === 0 ? yaml[0] : "";
   const mask = (s) => s.replace(/[^\r\n]/g, "\0");
   const protectedSpans = [];
   function protect(s, _group, from) {
@@ -104,6 +108,7 @@ function parse(source, fragment = false) {
     /(^|[^\x60])(\x60+)(?!\x60)[\s\S]*?[^\x60]\2(?!\x60)/g,
     (whole, prefix, ticks, offset2) => prefix + protect(whole.slice(prefix.length), ticks, offset2 + prefix.length)
   );
+  const anchors = /* @__PURE__ */ new Set();
   const lines = body.split("\n");
   let offset = 0, math = -1, close = -1;
   for (let line = 0; line < lines.length; line++) {
@@ -133,7 +138,20 @@ function parse(source, fragment = false) {
         close = base + m.index + 2;
         if (math < base) protectedSpans.push({ from: math, to: close });
         const label2 = body.slice(close).match(/^[ \t]*(?:\r?\n[ \t]*)?\{#(eq:[^\s{}]+)\}[ \t]*(?=\r?\n|$)/);
-        if (label2) {
+        if (!label2 && auto && !s.slice(close - base).trim() && !source.slice(source.lastIndexOf("\n", math - 1) + 1, math).trim()) {
+          defs.push({
+            kind: "eq",
+            id: "",
+            title: source.slice(math + 2, close - 2).trim(),
+            start: math,
+            from: close,
+            to: close,
+            raw: "",
+            line,
+            level: 0,
+            num: ""
+          });
+        } else if (label2) {
           const from = close + label2[0].indexOf("{");
           defs.push({
             kind: "eq",
@@ -154,7 +172,9 @@ function parse(source, fragment = false) {
     if (math >= 0) continue;
     if (close > base)
       rest = mask(s.slice(0, close - base)) + s.slice(close - base);
-    const fig = rest.match(/^ *!\[(.*)\]\(.+\)[ \t]*\{#(fig:[^\s{}]+)\}\s*$/);
+    const fig = rest.match(
+      /^ *!\[(.*)\]\(.+\)[ \t]*\{#(fig:[^\s{}]+)(?:\s+[^{}]*)?\}\s*$/
+    );
     const tbl = rest.match(/^ *(?::|Table:)\s+(.*?)\s*\{#(tbl:[^\s{}]+)\}\s*$/);
     const h = rest.match(/^ {0,3}(#{1,6})\s+(.*)$/);
     if (fig)
@@ -173,28 +193,44 @@ function parse(source, fragment = false) {
         base,
         0
       );
-    if (h && !/\{(?:[^}]*\.unnumbered|-)\}\s*$/.test(s)) {
-      const id = h[2].match(/\{#(sec:[^\s{}]+)\}\s*$/)?.[1] ?? "";
-      add2(
-        "sec",
-        id,
-        s.slice(h[0].indexOf(h[2]), id ? s.lastIndexOf("{") : void 0),
-        base,
-        id ? s.lastIndexOf("{") : s.length,
-        h[1].length
-      );
+    if (h) {
+      const attrs = h[2].match(/\{([^{}]*)\}\s*$/)?.[1]?.trim().split(/\s+/) ?? [];
+      const skip = attrs.includes(".unnumbered") || attrs.includes("-");
+      const explicit = attrs.find((a) => a.startsWith("#"))?.slice(1);
+      const from = skip || explicit?.startsWith("sec:") || autoSections && explicit ? s.lastIndexOf("{") : s.length;
+      const title = s.slice(s.length - h[2].length, from);
+      let id = explicit?.startsWith("sec:") ? explicit : "";
+      if (autoSections) {
+        const slug = title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_.\s-]/gu, "").replace(/^[^\p{L}]+/u, "").trim().replace(/\s+/g, "-") || "section";
+        let key = explicit || slug;
+        if (!explicit)
+          for (let suffix = 1; anchors.has(key); suffix++)
+            key = slug + "-" + suffix;
+        anchors.add(key);
+        id = id || "sec:" + key;
+      }
+      if (skip) id = "";
+      add2("sec", id, title, base, from, h[1].length);
+      if (skip) defs[defs.length - 1].unnumbered = true;
     }
     for (const m of rest.matchAll(
-      /\[@(?:eq|fig|tbl|sec):[^\s;[\]\0]+(?:\s*;\s*@(?:eq|fig|tbl|sec):[^\s;[\]\0]+)*\]/g
+      /\[-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[^\s;[\]\0]+(?:\s*;\s*-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[^\s;[\]\0]+)*\]/g
     )) {
       if (rest[m.index - 1] === "\\") continue;
       const from = base + m.index;
+      const items = m[0].slice(1, -1).split(/\s*;\s*/);
+      const styles = items.map(
+        (t) => t.startsWith("-") ? "silent" : /^@[A-Z]/.test(t) ? "capital" : ""
+      );
       refs.push({
         raw: m[0],
         from,
         to: from + m[0].length,
         line,
-        ids: m[0].slice(2, -1).split(/\s*;\s*@/)
+        ids: items.map(
+          (t) => t.replace(/^-?@/, "").replace(/^./, (c) => c.toLowerCase())
+        ),
+        ...styles.some(Boolean) ? { styles } : {}
       });
     }
   }
@@ -203,15 +239,29 @@ function parse(source, fragment = false) {
 }
 
 // src/number.ts
-function numberDefinitions(input) {
+function numberDefinitions(input, config) {
   const counts = { eq: 0, fig: 0, tbl: 0 }, levels = [];
   return input.map((d) => {
-    if (d.kind !== "sec") return { ...d, num: String(++counts[d.kind]) };
+    if (d.unnumbered) return d;
+    if (d.kind !== "sec")
+      return {
+        ...d,
+        num: [...levels.slice(0, config.chaptersDepth), ++counts[d.kind]].join(
+          config.chapDelim
+        )
+      };
+    if (d.level <= config.chaptersDepth)
+      counts.eq = counts.fig = counts.tbl = 0;
+    if (!levels.length && config.numberSections)
+      while (levels.length < d.level - 1) levels.push(1);
     while (levels.length < d.level) levels.push(0);
     levels.length = d.level;
     levels[d.level - 1]++;
-    return { ...d, num: levels.join(".") };
+    return { ...d, num: levels.join(config.chapDelim) };
   });
+}
+function showSection(d, config) {
+  return !d.unnumbered && config.numberSections !== false && (config.sectionsDepth < 0 || d.level <= config.sectionsDepth);
 }
 function renumber(all, at, removed, count, changed) {
   const inserted = all.slice(at, at + count);
@@ -247,8 +297,8 @@ function renumber(all, at, removed, count, changed) {
 
 // src/index.ts
 function build(source, settings = defaults, yaml = () => ({})) {
-  const { defs, refs, header, protectedSpans, unclosed } = parse(source);
-  const options = { ...settings };
+  const header = frontmatter(source);
+  const options = { ...settings, prefixes: {} };
   let meta = {};
   if (header)
     try {
@@ -264,6 +314,8 @@ function build(source, settings = defaults, yaml = () => ({})) {
     const [one, many] = values;
     if (typeof one === "string") options[`${k}Prefix`] = one;
     if (typeof many === "string") options[`${k}Plural`] = many;
+    if (values.length && values.every((v) => typeof v === "string"))
+      options.prefixes[k] = [...values];
   }
   for (const [key, out] of [
     ["figureTitle", "figCaption"],
@@ -271,18 +323,46 @@ function build(source, settings = defaults, yaml = () => ({})) {
   ])
     if (typeof meta[key] === "string")
       options[out] = meta[key] + " {n}: {text}";
+  if (typeof meta.titleDelim === "string") {
+    for (const key of ["figCaption", "tblCaption"])
+      options[key] = options[key].replace(
+        "{n}:",
+        () => "{n}" + meta.titleDelim
+      );
+  }
+  if (typeof meta.refDelim === "string") options.refDelim = meta.refDelim;
+  if (typeof meta.lastDelim === "string") options.lastDelim = meta.lastDelim;
   if (typeof meta.rangeDelim === "string") options.range = meta.rangeDelim;
   if (typeof meta.pairDelim === "string") options.pair = meta.pairDelim;
+  const depth = (n, fallback) => typeof n === "number" && Number.isInteger(n) ? n : fallback;
+  const chapter = Math.max(1, Math.min(6, depth(meta.chaptersDepth, 1)));
+  const numberSections = typeof meta.numberSections === "boolean" ? meta.numberSections : void 0;
+  const numbering = {
+    numberSections,
+    chapDelim: typeof meta.chapDelim === "string" ? meta.chapDelim : ".",
+    autoSectionLabels: meta.autoSectionLabels === true,
+    sectionsDepth: depth(meta.sectionsDepth, numberSections ? 0 : -1) || chapter,
+    chaptersDepth: meta.chapters === true ? chapter : 0,
+    autoEqnLabels: meta.autoEqnLabels === true
+  };
+  const { defs, refs, protectedSpans, unclosed } = parse(
+    source,
+    false,
+    numbering.autoEqnLabels,
+    header,
+    numbering.autoSectionLabels
+  );
   return assemble(
-    numberDefinitions(defs),
+    numberDefinitions(defs, numbering),
     refs,
     options,
     header,
     protectedSpans,
-    unclosed
+    unclosed,
+    numbering
   );
 }
-function assemble(definitions, refs, options, header, protectedSpans, unclosed) {
+function assemble(definitions, refs, options, header, protectedSpans, unclosed, numbering) {
   const lookup = /* @__PURE__ */ new Map(), duplicates = /* @__PURE__ */ new Set();
   for (const d of definitions)
     if (d.id) {
@@ -301,7 +381,8 @@ function assemble(definitions, refs, options, header, protectedSpans, unclosed) 
     missing,
     header,
     protectedSpans,
-    unclosed
+    unclosed,
+    numbering
   };
 }
 
@@ -400,13 +481,15 @@ function splice(s, old, doc, changes, build2) {
   if (/[\x60]|^ {0,3}~{3}/m.test(before) || /[\x60]|^ {0,3}~{3}/m.test(after))
     return full();
   const [rl, rh] = bounds(i.refs, s.map, from, to);
-  const parsed = parse(after, true);
+  const parsed = parse(after, true, i.numbering.autoEqnLabels);
   if (parsed.unclosed) return full();
   if (lo === hi && !parsed.defs.length && rh - rl === parsed.refs.length && !/[$]/.test(before) && !/[$]/.test(after) && parsed.refs.every((r, j) => {
     const prev = i.refs[rl + j];
     return prev.raw === r.raw && map.mapPos(prev.from) === from + r.from && map.mapPos(prev.to) === from + r.to && !changes.touchesRange(s.map.mapPos(prev.from), s.map.mapPos(prev.to));
   }))
     return { index: i, map };
+  if (i.numbering.chaptersDepth && (lo !== hi || parsed.defs.length) || (parsed.defs.some((d) => d.kind === "sec") || i.definitions.slice(lo, hi).some((d) => d.kind === "sec")) && (i.numbering.autoSectionLabels || i.numbering.chapDelim !== "." || i.numbering.numberSections || parsed.defs.some((d) => d.unnumbered) || i.definitions.some((d) => d.unnumbered)))
+    return full();
   const spans = [];
   for (const span2 of i.protectedSpans) {
     const x = s.map.mapPos(span2.from), y = s.map.mapPos(span2.to);
@@ -463,7 +546,8 @@ function splice(s, old, doc, changes, build2) {
     i.options,
     i.header,
     spans,
-    i.unclosed
+    i.unclosed,
+    i.numbering
   );
   return {
     ...snapshot(index, doc.length),
@@ -472,6 +556,12 @@ function splice(s, old, doc, changes, build2) {
 }
 
 // src/format.ts
+function consecutive(delim, a, b) {
+  if (!a || !b) return false;
+  if (!delim) return false;
+  const cut = a.lastIndexOf(delim) < 0 ? 0 : a.lastIndexOf(delim) + delim.length;
+  return b.lastIndexOf(delim) === a.lastIndexOf(delim) && a.slice(0, cut) === b.slice(0, cut) && Number(a.slice(cut)) + 1 === Number(b.slice(cut));
+}
 function caption(d, o) {
   const pattern = d.kind === "eq" ? o.equation : d.kind === "sec" ? "{n}" : o[`${d.kind}Caption`];
   return pattern.replace(
@@ -479,12 +569,31 @@ function caption(d, o) {
     (_, key) => key === "n" ? d.num : d.title
   );
 }
-function format(ids, index) {
+function format(ids, index, styles) {
+  if (!styles || ids.length === 1) return groupParts(ids, index, styles);
+  const result = [];
+  for (let start2 = 0; start2 < ids.length; ) {
+    let end = start2 + 1;
+    const silent = styles?.[start2] === "silent";
+    while (end < ids.length && styles?.[end] === "silent" === silent) end++;
+    if (start2) result.push({ text: index.options.pair, id: "" });
+    result.push(
+      ...groupParts(ids.slice(start2, end), index, styles?.slice(start2, end))
+    );
+    start2 = end;
+  }
+  return result;
+}
+function groupParts(ids, index, styles) {
+  function styled(prefix, id) {
+    const style = styles?.[ids.indexOf(id)];
+    return style === "silent" ? "" : style === "capital" ? prefix.replace(/^./, (c) => c.toUpperCase()) : prefix;
+  }
   const o = index.options;
   const parts = [];
   const push = (text, id = "", warning = false) => parts.push({ text, id, warning });
   if (ids.length === 1) {
-    const id = ids[0], kind = kindOf(id), prefix = o[`${kind}Prefix`];
+    const id = ids[0], kind = kindOf(id), prefix = styled(o[`${kind}Prefix`], id);
     const num = index.lookup.get(id)?.num;
     if (prefix) push(prefix + " ", id);
     push(
@@ -511,22 +620,39 @@ function format(ids, index) {
         { numeric: true }
       )
     );
-    if (parts.length) push("; ");
-    const prefix = group.length > 1 ? o[`${k}Plural`] : o[`${k}Prefix`];
+    if (parts.length) push(", ");
+    const prefixes = o.prefixes?.[k];
+    const prefix = styled(
+      prefixes?.[Math.min(group.length, prefixes.length) - 1] ?? (group.length > 1 ? o[`${k}Plural`] : o[`${k}Prefix`]),
+      ids.find((id) => kindOf(id) === k)
+    );
     if (prefix) push(prefix + " ", group[0]);
     const number = (id) => index.lookup.get(id)?.num;
+    const ranges = [];
     for (let i = 0; i < group.length; i++) {
-      if (i) push(group.length === 2 ? o.pair : ", ");
-      item2(group[i]);
       let j = i;
-      while (j + 1 < group.length && Number(number(group[j + 1])) === Number(number(group[j])) + 1)
+      while (j + 1 < group.length && consecutive(
+        index.numbering.chapDelim,
+        number(group[j]),
+        number(group[j + 1])
+      ))
         j++;
       if (j - i >= 2) {
-        push(o.range);
-        item2(group[j]);
+        ranges.push([group[i], group[j]]);
         i = j;
-      }
+      } else ranges.push([group[i]]);
     }
+    ranges.forEach(([first, last], idx) => {
+      if (idx)
+        push(
+          ranges.length === 2 ? o.pair : idx === ranges.length - 1 ? o.lastDelim ?? ", " : o.refDelim ?? ", "
+        );
+      item2(first);
+      if (last) {
+        push(o.range);
+        item2(last);
+      }
+    });
   }
   return parts;
 }
@@ -538,11 +664,11 @@ function span(doc) {
 function enabled(ids, i) {
   return ids.every((id) => i.options[kindOf(id)]);
 }
-function reference(doc, ids, i, jump) {
+function reference(doc, ids, i, jump, styles) {
   const el = span(doc);
   el.className = "pcr-ref";
   el.title = ids.join("; ");
-  for (const p of format(ids, i)) {
+  for (const p of format(ids, i, styles)) {
     const d = i.lookup.get(p.id);
     const part = el.createEl(d ? "a" : "span");
     part.textContent = p.text;
@@ -596,6 +722,7 @@ var _Inline = class _Inline extends import_view.WidgetType {
       this.signature = JSON.stringify(
         "ids" in token ? token.ids.map((id) => [
           id,
+          token.raw,
           i.lookup.get(id)?.num,
           i.lookup.get(id)?.title,
           i.duplicates.has(id)
@@ -616,16 +743,22 @@ var _Inline = class _Inline extends import_view.WidgetType {
     const t = this.token;
     const i = this.current(v.state).index;
     if ("ids" in t)
-      return reference(v.dom.ownerDocument, t.ids, i, (d) => {
-        const { map, index } = this.current(v.state);
-        const target = index.lookup.get(d.id);
-        if (!target) return;
-        v.dispatch({
-          selection: { anchor: map.mapPos(target.start) },
-          scrollIntoView: true
-        });
-        v.focus();
-      });
+      return reference(
+        v.dom.ownerDocument,
+        t.ids,
+        i,
+        (d) => {
+          const { map, index } = this.current(v.state);
+          const target = index.lookup.get(d.id);
+          if (!target) return;
+          v.dispatch({
+            selection: { anchor: map.mapPos(target.start) },
+            scrollIntoView: true
+          });
+          v.focus();
+        },
+        t.styles
+      );
     const el = label(v.dom.ownerDocument, t, i);
     if (t.kind === "eq") _Inline.cleanup.set(el, alignEquation(el));
     return el;
@@ -650,10 +783,15 @@ function additions(state, i, current, dirty, visible) {
     const widget = new Inline(d, current, visible?.index);
     if (d.kind === "sec") {
       const pos = d.start + state.doc.lineAt(d.start).text.match(/^ *#+\s+/)[0].length;
-      marks.push(import_view.Decoration.widget({ widget, side: 1, token: d }).range(pos));
-      if (d.id)
+      if (showSection(d, i.numbering))
+        marks.push(import_view.Decoration.widget({ widget, side: 1, token: d }).range(pos));
+      if (d.raw)
         marks.push(import_view.Decoration.replace({ token: d }).range(d.from, d.to));
-    } else
+    } else if (!d.raw)
+      marks.push(
+        import_view.Decoration.widget({ widget, side: 1, token: d }).range(d.from)
+      );
+    else
       marks.push(import_view.Decoration.replace({ widget, token: d }).range(d.from, d.to));
   }
   for (const r of i.refs) {
@@ -812,7 +950,7 @@ function live(index) {
 // src/reading.ts
 function candidate(root) {
   const text = root.textContent ?? "";
-  return text.includes("[@") || text.includes("{#") || !!root.querySelector("h1,h2,h3,h4,h5,h6");
+  return /\[-?@/.test(text) || text.includes("{#") || !!root.querySelector("h1,h2,h3,h4,h5,h6,.math-block,.math.is-block");
 }
 function section(items, start2, end) {
   let lo = 0, hi = items.length;
@@ -831,8 +969,7 @@ function reading(root, i, start2, end, jump, standalone) {
   const doc = root.ownerDocument;
   const walker = doc.createTreeWalker(root, 5, {
     acceptNode(n) {
-      if (n.nodeType === 3)
-        return n.nodeValue?.includes("[@") || n.nodeValue?.includes("{#") ? 1 : 3;
+      if (n.nodeType === 3) return /\[-?@|\{/.test(n.nodeValue ?? "") ? 1 : 3;
       return n.matches(
         "pre,code,a,script,style,.math,mjx-container,.pcr-label,.pcr-ref"
       ) ? 2 : 3;
@@ -849,18 +986,33 @@ function reading(root, i, start2, end, jump, standalone) {
     if (queue) queue.push(create);
     else byText.set(key, [create]);
   }
+  const headings = Array.from(root.querySelectorAll("h1,h2,h3,h4,h5,h6"));
+  const blocks = i.numbering.autoEqnLabels ? Array.from(root.querySelectorAll(".math-block,.math.is-block")) : [];
+  let mathIndex = 0;
   for (const d of defs) {
     if (!i.options[d.kind]) continue;
     if (d.kind === "sec") {
-      const heading = Array.from(root.querySelectorAll("h" + d.level)).find(
-        (h) => !h.querySelector(".pcr-sec") && (!d.id || h.textContent?.includes(d.raw.trim()))
+      const pos = headings.findIndex(
+        (h) => h.matches("h" + d.level) && (!d.raw || h.textContent?.includes(d.raw.trim()))
       );
-      heading?.prepend(label(doc, d, i), " ");
-      if (d.id) add(d.raw, () => span(doc));
+      const heading = pos < 0 ? null : headings.splice(pos, 1)[0];
+      if (showSection(d, i.numbering) && !heading?.querySelector(".pcr-sec"))
+        heading?.prepend(label(doc, d, i), " ");
+      if (d.raw) add(d.raw, () => span(doc));
+    } else if (d.kind === "eq" && i.numbering.autoEqnLabels) {
+      const block = blocks[mathIndex++];
+      if (d.raw) add(d.raw, () => label(doc, d, i));
+      else if (block && !block.closest(".pcr-row")) {
+        const row = span(doc);
+        row.className = "pcr-row";
+        block.before(row);
+        row.append(block, label(doc, d, i));
+      }
     } else add(d.raw, () => label(doc, d, i));
   }
   for (const r of refs)
-    if (enabled(r.ids, i)) add(r.raw, () => reference(doc, r.ids, i, jump));
+    if (enabled(r.ids, i))
+      add(r.raw, () => reference(doc, r.ids, i, jump, r.styles));
   if (!byText.size) return;
   for (const queue of byText.values()) if (queue.length > 1) queue.reverse();
   const tables = defs.filter((d) => d.kind === "tbl" && i.options.tbl);
@@ -899,7 +1051,7 @@ function reading(root, i, start2, end, jump, standalone) {
     }
   }
 }
-var marker = /\[@[^[\]\n]+\]|\{#[^{}\s]+\}/g;
+var marker = /\[-?@[^[\]\n]+\]|\{[^{}\n]+\}/g;
 
 // src/reading-cache.ts
 var ReadingCache = class {
@@ -1020,11 +1172,11 @@ var Suggest = class extends import_obsidian3.EditorSuggest {
     __publicField(this, "owner", owner);
   }
   onTrigger(end, editor) {
-    const query = editor.getLine(end.line).slice(0, end.ch).match(/@(?:eq|fig|tbl|sec):[\w.:-]*$/)?.[0];
+    const query = editor.getLine(end.line).slice(0, end.ch).match(/-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[\w.:-]*$/)?.[0];
     return query ? {
       start: { line: end.line, ch: end.ch - query.length },
       end,
-      query: query.slice(1)
+      query: query.replace(/^-?@/, "").replace(/^./, (c) => c.toLowerCase())
     } : null;
   }
   getSuggestions(c) {
@@ -1041,8 +1193,11 @@ var Suggest = class extends import_obsidian3.EditorSuggest {
     const line = editor.getLine(start2.line);
     const open = /\[[^\]]*$/.test(line.slice(0, start2.ch));
     const close = /^[^[]*?\]/.test(line.slice(end.ch));
+    const typed = line.slice(start2.ch, end.ch);
+    const marker2 = typed.startsWith("-") ? "-@" : "@";
+    const id = /^@[A-Z]/.test(typed) ? d.id.replace(/^./, (c) => c.toUpperCase()) : d.id;
     editor.replaceRange(
-      (open ? "" : "[") + "@" + d.id + (close ? "" : "]"),
+      (open ? "" : "[") + marker2 + id + (close ? "" : "]"),
       start2,
       end
     );

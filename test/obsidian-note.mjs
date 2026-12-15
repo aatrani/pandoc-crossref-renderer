@@ -21,11 +21,12 @@ test("Obsidian manual test note matches its expected results", () => {
       "2",
       "Figure 1: Orbital evolution",
       "Table 1: Simulation inputs",
+      "",
     ],
   );
   const rendered = (i) =>
     i.refs.map((r) =>
-      format(r.ids, i)
+      format(r.ids, i, r.styles)
         .map((p) => p.text)
         .join(""),
     );
@@ -37,6 +38,8 @@ test("Obsidian manual test note matches its expected results", () => {
     "eqns. 1, 3",
     "eqns. 1-3",
     "eq. @eq:missing?",
+    "Eq. 3",
+    "3",
   ]);
   assert.deepEqual([...index.missing], ["eq:missing"]);
   assert.equal(index.duplicates.size, 0);

@@ -219,3 +219,33 @@ test("seeded mixed edits match a complete rebuild after each transaction", () =>
     }
   }
 });
+
+test("chapter and anonymous equation edits match full rebuilds", () => {
+  for (const chapters of [true, false]) {
+    const doc =
+      "---\nautoEqnLabels: true\nchapters: " +
+      chapters +
+      "\n---\n# A\n$$ x $$\n$$ y $$ {#eq:y}\n[-@eq:y]";
+    const h = harness(doc);
+    const from = doc.indexOf("$$ y");
+    h.update({ changes: { from, insert: "$$ z $$\n" } });
+    h.update({ changes: { from, insert: "# B {-}\n" } });
+    h.update({ changes: { from: from + 3, to: from + 7, insert: "" } });
+    h.update({
+      changes: {
+        from: doc.indexOf("true"),
+        to: doc.indexOf("true") + 4,
+        insert: "false",
+      },
+    });
+  }
+});
+
+test("renaming an automatic section updates duplicate anchors", () => {
+  const doc =
+    "---\nautoSectionLabels: true\nchapDelim: /\n---\n# Start\n## Item\n## Item\n[@sec:item-1]";
+  const h = harness(doc);
+  const from = doc.indexOf("Item");
+  h.update({ changes: { from, to: from + 4, insert: "New" } });
+  assert.ok(h.live.index.missing.has("sec:item-1"));
+});

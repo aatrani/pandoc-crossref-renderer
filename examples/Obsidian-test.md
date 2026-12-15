@@ -80,3 +80,9 @@ $$ p = mv $$ {#eq:momentum}
 3. Temporarily rename `eq:potential` to `eq:kinetic` in the second definition. Move away, check for duplicate warnings, then undo.
 4. Type `@eq:` on a blank line. Choose `eq:total` and verify that Source mode shows `[@eq:total]`. Undo your edits.
 5. Switch back to Reading view. Confirm that the original numbering is restored.
+
+# Reference styles {-}
+
+Compare [@Eq:total] with [-@eq:total]. Expect `Eq. 3` and `3`. Both should jump to total energy. The heading above and the following equation should have no number.
+
+$$ E = K + U $$

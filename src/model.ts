@@ -23,7 +23,19 @@ export const defaults = {
   range: "-",
   pair: ", ",
 };
-export type Options = typeof defaults;
+export type Options = typeof defaults & {
+  refDelim?: string;
+  lastDelim?: string;
+  prefixes?: Partial<Record<Kind, string[]>>;
+};
+export interface Numbering {
+  chaptersDepth: number;
+  chapDelim: string;
+  autoSectionLabels: boolean;
+  sectionsDepth: number;
+  numberSections?: boolean;
+  autoEqnLabels: boolean;
+}
 export interface Token {
   from: number;
   to: number;
@@ -37,8 +49,10 @@ export interface Definition extends Token {
   start: number;
   level: number;
   num: string;
+  unnumbered?: boolean;
 }
 export interface Reference extends Token {
   ids: string[];
+  styles?: string[];
 }
 export const kindOf = (id: string) => id.split(":")[0] as Kind;

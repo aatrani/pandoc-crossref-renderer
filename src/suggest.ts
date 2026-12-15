@@ -14,12 +14,14 @@ export class Suggest extends EditorSuggest<Definition> {
     const query = editor
       .getLine(end.line)
       .slice(0, end.ch)
-      .match(/@(?:eq|fig|tbl|sec):[\w.:-]*$/)?.[0];
+      .match(/-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[\w.:-]*$/)?.[0];
     return query
       ? {
           start: { line: end.line, ch: end.ch - query.length },
           end,
-          query: query.slice(1),
+          query: query
+            .replace(/^-?@/, "")
+            .replace(/^./, (c) => c.toLowerCase()),
         }
       : null;
   }
@@ -37,8 +39,13 @@ export class Suggest extends EditorSuggest<Definition> {
     const line = editor.getLine(start.line);
     const open = /\[[^\]]*$/.test(line.slice(0, start.ch));
     const close = /^[^[]*?\]/.test(line.slice(end.ch));
+    const typed = line.slice(start.ch, end.ch);
+    const marker = typed.startsWith("-") ? "-@" : "@";
+    const id = /^@[A-Z]/.test(typed)
+      ? d.id.replace(/^./, (c) => c.toUpperCase())
+      : d.id;
     editor.replaceRange(
-      (open ? "" : "[") + "@" + d.id + (close ? "" : "]"),
+      (open ? "" : "[") + marker + id + (close ? "" : "]"),
       start,
       end,
     );

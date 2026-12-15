@@ -1,6 +1,6 @@
 {
   "name": "pandoc-crossref-renderer",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -18,5 +18,8 @@
   "dependencies": {
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.13"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

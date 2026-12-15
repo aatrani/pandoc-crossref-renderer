@@ -1,11 +1,20 @@
 import { type Definition, type Reference } from "./model.ts";
-export function parse(source: string, fragment = false) {
+export function frontmatter(source: string) {
+  const match = source.match(
+    /^---[ \t]*\r?\n[\s\S]*?^(?:---|\.\.\.)[ \t]*\r?$/m,
+  );
+  return match?.index === 0 ? match[0] : "";
+}
+export function parse(
+  source: string,
+  fragment = false,
+  auto = false,
+  header = fragment ? "" : frontmatter(source),
+  autoSections = false,
+) {
   const defs: Definition[] = [],
     refs: Reference[] = [];
-  const yaml = fragment
-    ? null
-    : source.match(/^---[ \t]*\r?\n[\s\S]*?^(?:---|\.\.\.)[ \t]*\r?$/m);
-  const header = yaml?.index === 0 ? yaml[0] : "";
+
   const mask = (s: string) => s.replace(/[^\r\n]/g, "\u0000");
   const protectedSpans: { from: number; to: number }[] = [];
   function protect(s: string, _group: string, from: number) {
@@ -24,6 +33,7 @@ export function parse(source: string, fragment = false) {
         prefix +
         protect(whole.slice(prefix.length), ticks, offset + prefix.length),
     );
+  const anchors = new Set<string>();
   const lines = body.split("\n");
   let offset = 0,
     math = -1,
@@ -63,7 +73,25 @@ export function parse(source: string, fragment = false) {
         const label = body
           .slice(close)
           .match(/^[ \t]*(?:\r?\n[ \t]*)?\{#(eq:[^\s{}]+)\}[ \t]*(?=\r?\n|$)/);
-        if (label) {
+        if (
+          !label &&
+          auto &&
+          !s.slice(close - base).trim() &&
+          !source.slice(source.lastIndexOf("\n", math - 1) + 1, math).trim()
+        ) {
+          defs.push({
+            kind: "eq",
+            id: "",
+            title: source.slice(math + 2, close - 2).trim(),
+            start: math,
+            from: close,
+            to: close,
+            raw: "",
+            line,
+            level: 0,
+            num: "",
+          });
+        } else if (label) {
           const from = close + label[0].indexOf("{");
           defs.push({
             kind: "eq",
@@ -84,7 +112,9 @@ export function parse(source: string, fragment = false) {
     if (math >= 0) continue;
     if (close > base)
       rest = mask(s.slice(0, close - base)) + s.slice(close - base);
-    const fig = rest.match(/^ *!\[(.*)\]\(.+\)[ \t]*\{#(fig:[^\s{}]+)\}\s*$/);
+    const fig = rest.match(
+      /^ *!\[(.*)\]\(.+\)[ \t]*\{#(fig:[^\s{}]+)(?:\s+[^{}]*)?\}\s*$/,
+    );
     const tbl = rest.match(/^ *(?::|Table:)\s+(.*?)\s*\{#(tbl:[^\s{}]+)\}\s*$/);
     const h = rest.match(/^ {0,3}(#{1,6})\s+(.*)$/);
     if (fig)
@@ -105,28 +135,57 @@ export function parse(source: string, fragment = false) {
         base,
         0,
       );
-    if (h && !/\{(?:[^}]*\.unnumbered|-)\}\s*$/.test(s)) {
-      const id = h[2].match(/\{#(sec:[^\s{}]+)\}\s*$/)?.[1] ?? "";
-      add(
-        "sec",
-        id,
-        s.slice(h[0].indexOf(h[2]), id ? s.lastIndexOf("{") : undefined),
-        base,
-        id ? s.lastIndexOf("{") : s.length,
-        h[1].length,
-      );
+    if (h) {
+      const attrs =
+        h[2]
+          .match(/\{([^{}]*)\}\s*$/)?.[1]
+          ?.trim()
+          .split(/\s+/) ?? [];
+      const skip = attrs.includes(".unnumbered") || attrs.includes("-");
+      const explicit = attrs.find((a) => a.startsWith("#"))?.slice(1);
+      const from =
+        skip || explicit?.startsWith("sec:") || (autoSections && explicit)
+          ? s.lastIndexOf("{")
+          : s.length;
+      const title = s.slice(s.length - h[2].length, from);
+      let id = explicit?.startsWith("sec:") ? explicit : "";
+      if (autoSections) {
+        const slug =
+          title
+            .toLowerCase()
+            .replace(/[^\p{L}\p{M}\p{N}_.\s-]/gu, "")
+            .replace(/^[^\p{L}]+/u, "")
+            .trim()
+            .replace(/\s+/g, "-") || "section";
+        let key = explicit || slug;
+        if (!explicit)
+          for (let suffix = 1; anchors.has(key); suffix++)
+            key = slug + "-" + suffix;
+        anchors.add(key);
+        id = id || "sec:" + key;
+      }
+      if (skip) id = "";
+      add("sec", id, title, base, from, h[1].length);
+      if (skip) defs[defs.length - 1].unnumbered = true;
     }
     for (const m of rest.matchAll(
-      /\[@(?:eq|fig|tbl|sec):[^\s;[\]\0]+(?:\s*;\s*@(?:eq|fig|tbl|sec):[^\s;[\]\0]+)*\]/g,
+      /\[-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[^\s;[\]\0]+(?:\s*;\s*-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[^\s;[\]\0]+)*\]/g,
     )) {
       if (rest[m.index - 1] === "\\") continue;
       const from = base + m.index;
+      const items = m[0].slice(1, -1).split(/\s*;\s*/);
+      const styles = items.map((t) =>
+        t.startsWith("-") ? "silent" : /^@[A-Z]/.test(t) ? "capital" : "",
+      );
       refs.push({
         raw: m[0],
         from,
         to: from + m[0].length,
         line,
-        ids: m[0].slice(2, -1).split(/\s*;\s*@/),
+        ids: items.map((t) =>
+          t.replace(/^-?@/, "").replace(/^./, (c) => c.toLowerCase()),
+        ),
+        ...(styles.some(Boolean) ? { styles } : {}),
       });
     }
   }

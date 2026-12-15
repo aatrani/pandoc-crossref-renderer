@@ -1,14 +1,33 @@
-import type { Definition } from "./model.ts";
-export function numberDefinitions(input: Definition[]) {
+import type { Definition, Numbering } from "./model.ts";
+export function numberDefinitions(input: Definition[], config: Numbering) {
   const counts = { eq: 0, fig: 0, tbl: 0 },
     levels: number[] = [];
   return input.map((d) => {
-    if (d.kind !== "sec") return { ...d, num: String(++counts[d.kind]) };
+    if (d.unnumbered) return d;
+    if (d.kind !== "sec")
+      return {
+        ...d,
+        num: [...levels.slice(0, config.chaptersDepth), ++counts[d.kind]].join(
+          config.chapDelim,
+        ),
+      };
+    if (d.level <= config.chaptersDepth)
+      counts.eq = counts.fig = counts.tbl = 0;
+    if (!levels.length && config.numberSections)
+      while (levels.length < d.level - 1) levels.push(1);
     while (levels.length < d.level) levels.push(0);
     levels.length = d.level;
     levels[d.level - 1]++;
-    return { ...d, num: levels.join(".") };
+    return { ...d, num: levels.join(config.chapDelim) };
   });
+}
+
+export function showSection(d: Definition, config: Numbering) {
+  return (
+    !d.unnumbered &&
+    config.numberSections !== false &&
+    (config.sectionsDepth < 0 || d.level <= config.sectionsDepth)
+  );
 }
 
 // Work on the newly spliced array only. Reuse the last counter before the

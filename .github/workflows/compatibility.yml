@@ -1,0 +1,36 @@
+name: Pandoc compatibility
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install verified Pandoc and crossref releases
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz -o pandoc.tar.gz
+          curl -fsSL --retry 3 https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.26b/pandoc-crossref-Linux-X64.tar.xz -o crossref.tar.xz
+          echo "c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8  pandoc.tar.gz" | sha256sum -c -
+          echo "4ba5c4b2e265a72f6f7eff490d7e4f17dbffd0e24be8fad45121b060f91aa8c9  crossref.tar.xz" | sha256sum -c -
+          tar -xzf pandoc.tar.gz
+          tar -xJf crossref.tar.xz -C pandoc-3.14/bin
+          echo "$PWD/pandoc-3.14/bin" >> "$GITHUB_PATH"
+      - run: npm test
+        env:
+          PANDOC_TEST: "1"
+      - run: npm run build

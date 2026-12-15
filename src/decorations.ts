@@ -7,6 +7,7 @@ import {
   type ViewUpdate,
   type DecorationSet,
 } from "@codemirror/view";
+import { showSection } from "./number.ts";
 import type { Index } from "./index.ts";
 import {
   bounds,
@@ -47,6 +48,7 @@ class Inline extends WidgetType {
         "ids" in token
           ? token.ids.map((id) => [
               id,
+              token.raw,
               i.lookup.get(id)?.num,
               i.lookup.get(id)?.title,
               i.duplicates.has(id),
@@ -74,17 +76,23 @@ class Inline extends WidgetType {
     const t = this.token;
     const i = this.current(v.state).index;
     if ("ids" in t)
-      return reference(v.dom.ownerDocument, t.ids, i, (d) => {
-        // DOM can survive arbitrary edits before the destination.
-        const { map, index } = this.current(v.state);
-        const target = index.lookup.get(d.id);
-        if (!target) return;
-        v.dispatch({
-          selection: { anchor: map.mapPos(target.start) },
-          scrollIntoView: true,
-        });
-        v.focus();
-      });
+      return reference(
+        v.dom.ownerDocument,
+        t.ids,
+        i,
+        (d) => {
+          // DOM can survive arbitrary edits before the destination.
+          const { map, index } = this.current(v.state);
+          const target = index.lookup.get(d.id);
+          if (!target) return;
+          v.dispatch({
+            selection: { anchor: map.mapPos(target.start) },
+            scrollIntoView: true,
+          });
+          v.focus();
+        },
+        t.styles,
+      );
     const el = label(v.dom.ownerDocument, t, i);
     if (t.kind === "eq") Inline.cleanup.set(el, alignEquation(el));
     return el;
@@ -124,10 +132,15 @@ function additions(
     if (d.kind === "sec") {
       const pos =
         d.start + state.doc.lineAt(d.start).text.match(/^ *#+\s+/)![0].length;
-      marks.push(Decoration.widget({ widget, side: 1, token: d }).range(pos));
-      if (d.id)
+      if (showSection(d, i.numbering))
+        marks.push(Decoration.widget({ widget, side: 1, token: d }).range(pos));
+      if (d.raw)
         marks.push(Decoration.replace({ token: d }).range(d.from, d.to));
-    } else
+    } else if (!d.raw)
+      marks.push(
+        Decoration.widget({ widget, side: 1, token: d }).range(d.from),
+      );
+    else
       marks.push(Decoration.replace({ widget, token: d }).range(d.from, d.to));
   }
   for (const r of i.refs) {

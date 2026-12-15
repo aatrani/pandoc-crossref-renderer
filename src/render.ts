@@ -8,11 +8,17 @@ export function span(doc: Document) {
 export function enabled(ids: string[], i: Index) {
   return ids.every((id) => i.options[kindOf(id)]);
 }
-export function reference(doc: Document, ids: string[], i: Index, jump: Jump) {
+export function reference(
+  doc: Document,
+  ids: string[],
+  i: Index,
+  jump: Jump,
+  styles?: string[],
+) {
   const el = span(doc);
   el.className = "pcr-ref";
   el.title = ids.join("; ");
-  for (const p of format(ids, i)) {
+  for (const p of format(ids, i, styles)) {
     const d = i.lookup.get(p.id);
     const part = el.createEl(d ? "a" : "span");
     part.textContent = p.text;

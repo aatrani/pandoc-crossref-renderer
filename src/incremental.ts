@@ -71,6 +71,7 @@ export function materialize(s: Snapshot, doc: Text) {
       to: s.map.mapPos(t.to),
     })),
     i.unclosed,
+    i.numbering,
   );
 }
 
@@ -165,7 +166,7 @@ function splice(
   if (/[\x60]|^ {0,3}~{3}/m.test(before) || /[\x60]|^ {0,3}~{3}/m.test(after))
     return full();
   const [rl, rh] = bounds(i.refs, s.map, from, to);
-  const parsed = parse(after, true);
+  const parsed = parse(after, true, i.numbering.autoEqnLabels);
   if (parsed.unclosed) return full();
   // Edits in prose containing citations are cheap too, provided every
   // citation survives at its mapped position with both boundaries intact.
@@ -186,6 +187,18 @@ function splice(
     })
   )
     return { index: i, map };
+  // Chapter boundaries and skipped headings can affect all downstream counters.
+  if (
+    (i.numbering.chaptersDepth && (lo !== hi || parsed.defs.length)) ||
+    ((parsed.defs.some((d) => d.kind === "sec") ||
+      i.definitions.slice(lo, hi).some((d) => d.kind === "sec")) &&
+      (i.numbering.autoSectionLabels ||
+        i.numbering.chapDelim !== "." ||
+        i.numbering.numberSections ||
+        parsed.defs.some((d) => d.unnumbered) ||
+        i.definitions.some((d) => d.unnumbered)))
+  )
+    return full();
   const spans = [];
   for (const span of i.protectedSpans) {
     const x = s.map.mapPos(span.from),
@@ -253,6 +266,7 @@ function splice(
     i.header,
     spans,
     i.unclosed,
+    i.numbering,
   );
   return {
     ...snapshot(index, doc.length),

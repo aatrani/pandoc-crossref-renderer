@@ -1,11 +1,12 @@
+import { showSection } from "./number.ts";
 import type { Index } from "./index.ts";
 import { label, reference, enabled, span, type Jump } from "./render.ts";
 export function candidate(root: HTMLElement) {
   const text = root.textContent ?? "";
   return (
-    text.includes("[@") ||
+    /\[-?@/.test(text) ||
     text.includes("{#") ||
-    !!root.querySelector("h1,h2,h3,h4,h5,h6")
+    !!root.querySelector("h1,h2,h3,h4,h5,h6,.math-block,.math.is-block")
   );
 }
 // Fragments are small compared with the full note. Seek to the first
@@ -41,10 +42,7 @@ export function reading(
   // Prune whole MathJax, code and link subtrees before touching text.
   const walker = doc.createTreeWalker(root, 5, {
     acceptNode(n) {
-      if (n.nodeType === 3)
-        return n.nodeValue?.includes("[@") || n.nodeValue?.includes("{#")
-          ? 1
-          : 3;
+      if (n.nodeType === 3) return /\[-?@|\{/.test(n.nodeValue ?? "") ? 1 : 3;
       return (n as Element).matches(
         "pre,code,a,script,style,.math,mjx-container,.pcr-label,.pcr-ref",
       )
@@ -64,20 +62,37 @@ export function reading(
     if (queue) queue.push(create);
     else byText.set(key, [create]);
   }
+  const headings = Array.from(root.querySelectorAll("h1,h2,h3,h4,h5,h6"));
+  const blocks = i.numbering.autoEqnLabels
+    ? Array.from(root.querySelectorAll(".math-block,.math.is-block"))
+    : [];
+  let mathIndex = 0;
   for (const d of defs) {
     if (!i.options[d.kind]) continue;
     if (d.kind === "sec") {
-      const heading = Array.from(root.querySelectorAll("h" + d.level)).find(
+      const pos = headings.findIndex(
         (h) =>
-          !h.querySelector(".pcr-sec") &&
-          (!d.id || h.textContent?.includes(d.raw.trim())),
+          h.matches("h" + d.level) &&
+          (!d.raw || h.textContent?.includes(d.raw.trim())),
       );
-      heading?.prepend(label(doc, d, i), " ");
-      if (d.id) add(d.raw, () => span(doc));
+      const heading = pos < 0 ? null : headings.splice(pos, 1)[0];
+      if (showSection(d, i.numbering) && !heading?.querySelector(".pcr-sec"))
+        heading?.prepend(label(doc, d, i), " ");
+      if (d.raw) add(d.raw, () => span(doc));
+    } else if (d.kind === "eq" && i.numbering.autoEqnLabels) {
+      const block = blocks[mathIndex++];
+      if (d.raw) add(d.raw, () => label(doc, d, i));
+      else if (block && !block.closest(".pcr-row")) {
+        const row = span(doc);
+        row.className = "pcr-row";
+        block.before(row);
+        row.append(block, label(doc, d, i));
+      }
     } else add(d.raw, () => label(doc, d, i));
   }
   for (const r of refs)
-    if (enabled(r.ids, i)) add(r.raw, () => reference(doc, r.ids, i, jump));
+    if (enabled(r.ids, i))
+      add(r.raw, () => reference(doc, r.ids, i, jump, r.styles));
   if (!byText.size) return;
   for (const queue of byText.values()) if (queue.length > 1) queue.reverse();
   const tables = defs.filter((d) => d.kind === "tbl" && i.options.tbl);
@@ -122,4 +137,4 @@ export function reading(
     }
   }
 }
-const marker = /\[@[^[\]\n]+\]|\{#[^{}\s]+\}/g;
+const marker = /\[-?@[^[\]\n]+\]|\{[^{}\n]+\}/g;
