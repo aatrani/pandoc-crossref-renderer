@@ -14,7 +14,7 @@ export class Suggest extends EditorSuggest<Definition> {
     const query = editor
       .getLine(end.line)
       .slice(0, end.ch)
-      .match(/-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[\w.:-]*$/)?.[0];
+      .match(/-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ll]st|[Ss]ec):[\w.:-]*$/)?.[0];
     return query
       ? {
           start: { line: end.line, ch: end.ch - query.length },

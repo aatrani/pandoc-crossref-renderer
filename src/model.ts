@@ -1,9 +1,13 @@
-export const kinds = ["eq", "fig", "tbl", "sec"] as const;
+export const kinds = ["eq", "fig", "tbl", "lst", "sec"] as const;
 export type Kind = (typeof kinds)[number];
 export const defaults = {
   eq: true,
   fig: true,
   tbl: true,
+  lst: true,
+  lstPrefix: "lst.",
+  lstPlural: "lsts.",
+  lstCaption: "Listing {n}: {text}",
   sec: true,
   live: true,
   reading: true,
@@ -35,6 +39,7 @@ export interface Numbering {
   sectionsDepth: number;
   numberSections?: boolean;
   autoEqnLabels: boolean;
+  codeBlockCaptions: boolean;
 }
 export interface Token {
   from: number;
@@ -50,6 +55,7 @@ export interface Definition extends Token {
   level: number;
   num: string;
   unnumbered?: boolean;
+  fenced?: boolean;
 }
 export interface Reference extends Token {
   ids: string[];

@@ -59,11 +59,15 @@ function alignEquation(el) {
 }
 
 // src/model.ts
-var kinds = ["eq", "fig", "tbl", "sec"];
+var kinds = ["eq", "fig", "tbl", "lst", "sec"];
 var defaults = {
   eq: true,
   fig: true,
   tbl: true,
+  lst: true,
+  lstPrefix: "lst.",
+  lstPlural: "lsts.",
+  lstCaption: "Listing {n}: {text}",
   sec: true,
   live: true,
   reading: true,
@@ -92,7 +96,7 @@ function frontmatter(source) {
   );
   return match?.index === 0 ? match[0] : "";
 }
-function parse(source, fragment = false, auto = false, header = fragment ? "" : frontmatter(source), autoSections = false) {
+function parse(source, fragment = false, auto = false, header = fragment ? "" : frontmatter(source), autoSections = false, codeCaptions = false) {
   const defs = [], refs = [];
   const mask = (s) => s.replace(/[^\r\n]/g, "\0");
   const protectedSpans = [];
@@ -100,10 +104,16 @@ function parse(source, fragment = false, auto = false, header = fragment ? "" : 
     protectedSpans.push({ from, to: from + s.length });
     return mask(s);
   }
+  const fences = /* @__PURE__ */ new Map();
+  const fenceEnds = /* @__PURE__ */ new Set();
   let body = mask(header) + source.slice(header.length);
   body = body.replace(
     /^ {0,3}(\x60{3,}|~{3,})[^\n]*(?:\n|$)[\s\S]*?(?:^ {0,3}\1[\x60~]*[ \t]*\r?$|(?![\s\S]))/gm,
-    protect
+    (block, ticks, from) => {
+      fences.set(from, block.split("\n", 1)[0].trimEnd());
+      fenceEnds.add(from + block.length - Number(block.endsWith("\r")));
+      return protect(block, ticks, from);
+    }
   ).replace(
     /(^|[^\x60])(\x60+)(?!\x60)[\s\S]*?[^\x60]\2(?!\x60)/g,
     (whole, prefix, ticks, offset2) => prefix + protect(whole.slice(prefix.length), ticks, offset2 + prefix.length)
@@ -130,6 +140,24 @@ function parse(source, fragment = false, auto = false, header = fragment ? "" : 
     const s = lines[line].replace(/\r$/, "");
     const base = offset;
     offset += lines[line].length + 1;
+    const fence = fences.get(base);
+    if (fence && math < 0) {
+      const id = fence.match(/(?:\{|\s)#(lst:[^\s{}]+)/)?.[1];
+      const title = fence.match(/\bcaption=(?:"([^"]+)"|'([^']+)')/);
+      if (id && title && fence.includes("{")) {
+        add2("lst", id, title[1] ?? title[2], base, fence.indexOf("{"));
+        defs[defs.length - 1].fenced = true;
+      }
+    }
+    if (codeCaptions && math < 0) {
+      const cap = s.match(/^ *(?:Listing)?:\s+(.+?)\s*\{#(lst:[^\s{}]+)\}\s*$/);
+      if (cap) {
+        const next = offset + (body.slice(offset).match(/^(?:[ \t]*\r?\n)*/)?.[0].length ?? 0);
+        const prev = base - (body.slice(0, base).match(/\s*$/)?.[0].length ?? 0);
+        if (fences.has(next) || fenceEnds.has(prev))
+          add2("lst", cap[2], cap[1], base, 0);
+      }
+    }
     let rest = s;
     for (const m of s.matchAll(/\$\$/g)) {
       if (s[m.index - 1] === "\\") continue;
@@ -176,7 +204,9 @@ function parse(source, fragment = false, auto = false, header = fragment ? "" : 
       /^ *!\[(.*)\]\(.+\)[ \t]*\{#(fig:[^\s{}]+)(?:\s+[^{}]*)?\}\s*$/
     );
     const tbl = rest.match(/^ *(?::|Table:)\s+(.*?)\s*\{#(tbl:[^\s{}]+)\}\s*$/);
-    const h = rest.match(/^ {0,3}(#{1,6})\s+(.*)$/);
+    const underline = lines[line + 1]?.match(/^ {0,3}(=+|-+)\s*$/);
+    const setext = underline && /^ {0,3}[^\s\0#>|]/.test(rest) && !fig && !tbl && !/^[-=]+\s*$/.test(rest);
+    const h = rest.match(/^ {0,3}(#{1,6})\s+(.*)$/) ?? (setext ? [rest, underline[1][0] === "=" ? "#" : "##", rest] : null);
     if (fig)
       add2(
         "fig",
@@ -213,10 +243,18 @@ function parse(source, fragment = false, auto = false, header = fragment ? "" : 
       add2("sec", id, title, base, from, h[1].length);
       if (skip) defs[defs.length - 1].unnumbered = true;
     }
+    const width = rest.length;
+    if (/\[-?@[^\[\]]*$/.test(rest) && /;\s*$/.test(rest)) {
+      let next = line + 1;
+      while (next < lines.length && /^\s*-?@/.test(lines[next])) {
+        rest += (lines[next - 1].endsWith("\r") ? "\r\n" : "\n") + lines[next].replace(/\r$/, "");
+        if (!/;\s*$/.test(lines[next++])) break;
+      }
+    }
     for (const m of rest.matchAll(
-      /\[-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[^\s;[\]\0]+(?:\s*;\s*-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[^\s;[\]\0]+)*\]/g
+      /\[-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ll]st|[Ss]ec):[^\s;[\]\0]+(?:\s*;\s*-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ll]st|[Ss]ec):[^\s;[\]\0]+)*\]/g
     )) {
-      if (rest[m.index - 1] === "\\") continue;
+      if (m.index >= width || rest[m.index - 1] === "\\") continue;
       const from = base + m.index;
       const items = m[0].slice(1, -1).split(/\s*;\s*/);
       const styles = items.map(
@@ -240,7 +278,7 @@ function parse(source, fragment = false, auto = false, header = fragment ? "" : 
 
 // src/number.ts
 function numberDefinitions(input, config) {
-  const counts = { eq: 0, fig: 0, tbl: 0 }, levels = [];
+  const counts = { eq: 0, fig: 0, tbl: 0, lst: 0 }, levels = [];
   return input.map((d) => {
     if (d.unnumbered) return d;
     if (d.kind !== "sec")
@@ -251,7 +289,7 @@ function numberDefinitions(input, config) {
         )
       };
     if (d.level <= config.chaptersDepth)
-      counts.eq = counts.fig = counts.tbl = 0;
+      counts.eq = counts.fig = counts.tbl = counts.lst = 0;
     if (!levels.length && config.numberSections)
       while (levels.length < d.level - 1) levels.push(1);
     while (levels.length < d.level) levels.push(0);
@@ -302,7 +340,7 @@ function build(source, settings = defaults, yaml = () => ({})) {
   let meta = {};
   if (header)
     try {
-      const parsed = yaml(header.split("\n").slice(1, -1).join("\n"));
+      const parsed = yaml(header.split(/\r?\n/).slice(1, -1).join("\n"));
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
         meta = parsed;
     } catch {
@@ -319,16 +357,15 @@ function build(source, settings = defaults, yaml = () => ({})) {
   }
   for (const [key, out] of [
     ["figureTitle", "figCaption"],
-    ["tableTitle", "tblCaption"]
+    ["tableTitle", "tblCaption"],
+    ["listingTitle", "lstCaption"]
   ])
     if (typeof meta[key] === "string")
       options[out] = meta[key] + " {n}: {text}";
-  if (typeof meta.titleDelim === "string") {
-    for (const key of ["figCaption", "tblCaption"])
-      options[key] = options[key].replace(
-        "{n}:",
-        () => "{n}" + meta.titleDelim
-      );
+  const titleDelim = meta.titleDelim;
+  if (typeof titleDelim === "string") {
+    for (const key of ["figCaption", "tblCaption", "lstCaption"])
+      options[key] = options[key].replace("{n}:", () => "{n}" + titleDelim);
   }
   if (typeof meta.refDelim === "string") options.refDelim = meta.refDelim;
   if (typeof meta.lastDelim === "string") options.lastDelim = meta.lastDelim;
@@ -343,6 +380,7 @@ function build(source, settings = defaults, yaml = () => ({})) {
     autoSectionLabels: meta.autoSectionLabels === true,
     sectionsDepth: depth(meta.sectionsDepth, numberSections ? 0 : -1) || chapter,
     chaptersDepth: meta.chapters === true ? chapter : 0,
+    codeBlockCaptions: meta.codeBlockCaptions === true,
     autoEqnLabels: meta.autoEqnLabels === true
   };
   const { defs, refs, protectedSpans, unclosed } = parse(
@@ -350,7 +388,8 @@ function build(source, settings = defaults, yaml = () => ({})) {
     false,
     numbering.autoEqnLabels,
     header,
-    numbering.autoSectionLabels
+    numbering.autoSectionLabels,
+    numbering.codeBlockCaptions
   );
   return assemble(
     numberDefinitions(defs, numbering),
@@ -375,6 +414,7 @@ function assemble(definitions, refs, options, header, protectedSpans, unclosed, 
   return {
     definitions,
     lookup,
+    multiline: definitions.some((d) => d.fenced) || refs.some((r) => r.raw.includes("\n")),
     duplicates,
     refs,
     options,
@@ -479,6 +519,10 @@ function splice(s, old, doc, changes, build2) {
   const end = changes.mapPos(to, 1);
   const before = old.sliceString(from, to), after = doc.sliceString(from, end);
   if (/[\x60]|^ {0,3}~{3}/m.test(before) || /[\x60]|^ {0,3}~{3}/m.test(after))
+    return full();
+  if (i.multiline || i.numbering.codeBlockCaptions || [before, after].some(
+    (t) => /^ {0,3}(?:=+|-+)\s*$|;[ \t]*$|^[ \t]*-?@/m.test(t)
+  ) || right.number < old.lines && /^ {0,3}(?:=+|-+)\s*$/.test(old.line(right.number + 1).text))
     return full();
   const [rl, rh] = bounds(i.refs, s.map, from, to);
   const parsed = parse(after, true, i.numbering.autoEqnLabels);
@@ -782,11 +826,17 @@ function additions(state, i, current, dirty, visible) {
       continue;
     const widget = new Inline(d, current, visible?.index);
     if (d.kind === "sec") {
-      const pos = d.start + state.doc.lineAt(d.start).text.match(/^ *#+\s+/)[0].length;
+      const pos = d.start + (state.doc.lineAt(d.start).text.match(/^ *#+\s+/)?.[0].length ?? 0);
       if (showSection(d, i.numbering))
         marks.push(import_view.Decoration.widget({ widget, side: 1, token: d }).range(pos));
       if (d.raw)
         marks.push(import_view.Decoration.replace({ token: d }).range(d.from, d.to));
+    } else if (d.fenced) {
+      marks.push(
+        import_view.Decoration.widget({ widget, side: -1, block: true, token: d }).range(
+          d.start
+        )
+      );
     } else if (!d.raw)
       marks.push(
         import_view.Decoration.widget({ widget, side: 1, token: d }).range(d.from)
@@ -823,7 +873,7 @@ function reveal(state, s, all) {
   }
   return marks;
 }
-var large = (s) => s.index.definitions.length + s.index.refs.length > 256;
+var large = (s) => !s.index.multiline && s.index.definitions.length + s.index.refs.length > 256;
 function viewportMarks(state, s, current, ranges) {
   const marks = [];
   const i = s.index;
@@ -950,7 +1000,7 @@ function live(index) {
 // src/reading.ts
 function candidate(root) {
   const text = root.textContent ?? "";
-  return /\[-?@/.test(text) || text.includes("{#") || !!root.querySelector("h1,h2,h3,h4,h5,h6,.math-block,.math.is-block");
+  return /\[-?@/.test(text) || text.includes("{#") || !!root.querySelector("h1,h2,h3,h4,h5,h6,pre,.math-block,.math.is-block");
 }
 function section(items, start2, end) {
   let lo = 0, hi = items.length;
@@ -967,6 +1017,36 @@ function reading(root, i, start2, end, jump, standalone) {
   const defs = section(i.definitions, start2, end), refs = section(i.refs, start2, end);
   if (!defs.length && !refs.length) return;
   const doc = root.ownerDocument;
+  for (const ref of refs) {
+    if (!ref.raw.includes("\n") || !enabled(ref.ids, i)) continue;
+    const lines = ref.raw.split(/\r?\n/).map((l) => l.trim());
+    for (const br of root.querySelectorAll("br")) {
+      const first = br.previousSibling;
+      if (first?.nodeType !== 3 || !first.textContent?.trimEnd().endsWith(lines[0]) || br.closest("code,pre,a,.math"))
+        continue;
+      let last = first;
+      let count = 1;
+      while (count < lines.length && last.nextSibling?.nodeName === "BR") {
+        const next = last.nextSibling.nextSibling;
+        if (next?.nodeType !== 3 || !next.textContent?.trimStart().startsWith(lines[count]))
+          break;
+        if (count < lines.length - 1 && next.textContent.trim() !== lines[count])
+          break;
+        last = next;
+        count++;
+      }
+      if (count !== lines.length) continue;
+      const range = doc.createRange();
+      range.setStart(first, first.textContent.lastIndexOf(lines[0]));
+      range.setEnd(
+        last,
+        last.textContent.indexOf(lines.at(-1)) + lines.at(-1).length
+      );
+      range.deleteContents();
+      range.insertNode(reference(doc, ref.ids, i, jump, ref.styles));
+      break;
+    }
+  }
   const walker = doc.createTreeWalker(root, 5, {
     acceptNode(n) {
       if (n.nodeType === 3) return /\[-?@|\{/.test(n.nodeValue ?? "") ? 1 : 3;
@@ -980,7 +1060,7 @@ function reading(root, i, start2, end, jump, standalone) {
     nodes.push(n);
   const byText = /* @__PURE__ */ new Map();
   function add(raw, create) {
-    const key = raw.trim();
+    const key = raw.trim().replace(/;\s+/g, "; ");
     if (!key) return;
     const queue = byText.get(key);
     if (queue) queue.push(create);
@@ -988,10 +1068,15 @@ function reading(root, i, start2, end, jump, standalone) {
   }
   const headings = Array.from(root.querySelectorAll("h1,h2,h3,h4,h5,h6"));
   const blocks = i.numbering.autoEqnLabels ? Array.from(root.querySelectorAll(".math-block,.math.is-block")) : [];
+  const codeBlocks = Array.from(root.querySelectorAll("pre"));
   let mathIndex = 0;
   for (const d of defs) {
     if (!i.options[d.kind]) continue;
-    if (d.kind === "sec") {
+    if (d.fenced) {
+      const pre = codeBlocks.shift();
+      if (pre && !pre.previousElementSibling?.matches(".pcr-lst"))
+        pre.before(label(doc, d, i));
+    } else if (d.kind === "sec") {
       const pos = headings.findIndex(
         (h) => h.matches("h" + d.level) && (!d.raw || h.textContent?.includes(d.raw.trim()))
       );
@@ -1015,7 +1100,9 @@ function reading(root, i, start2, end, jump, standalone) {
       add(r.raw, () => reference(doc, r.ids, i, jump, r.styles));
   if (!byText.size) return;
   for (const queue of byText.values()) if (queue.length > 1) queue.reverse();
-  const tables = defs.filter((d) => d.kind === "tbl" && i.options.tbl);
+  const tables = defs.filter(
+    (d) => (d.kind === "tbl" || d.kind === "lst" && !d.fenced) && i.options[d.kind]
+  );
   const matcher = tables.length ? new RegExp(
     tables.map((d) => d.raw.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + "|" + marker.source,
     "g"
@@ -1026,7 +1113,7 @@ function reading(root, i, start2, end, jump, standalone) {
     const fragment = doc.defaultView?.createFragment?.() ?? createFragment();
     const equations = [];
     for (const m of text.matchAll(matcher)) {
-      const create = byText.get(m[0])?.pop();
+      const create = byText.get(m[0].replace(/;\s+/g, "; "))?.pop();
       if (!create) continue;
       if (m.index > offset) fragment.append(text.slice(offset, m.index));
       const widget = create();
@@ -1051,7 +1138,7 @@ function reading(root, i, start2, end, jump, standalone) {
     }
   }
 }
-var marker = /\[-?@[^[\]\n]+\]|\{[^{}\n]+\}/g;
+var marker = /\[-?@[^[\]]+\]|\{[^{}\n]+\}/g;
 
 // src/reading-cache.ts
 var ReadingCache = class {
@@ -1102,6 +1189,10 @@ var names = {
   eq: "Equations",
   fig: "Figures",
   tbl: "Tables",
+  lst: "Code listings",
+  lstCaption: "Listing caption",
+  lstPrefix: "Listing singular prefix",
+  lstPlural: "Listing plural prefix",
   sec: "Sections",
   live: "Live Preview",
   reading: "Reading view",
@@ -1129,7 +1220,13 @@ var Settings = class extends import_obsidian2.PluginSettingTab {
   getSettingDefinitions() {
     return Object.entries(names).map(([key, name]) => ({
       name,
-      desc: ["equation", "eqRef", "figCaption", "tblCaption"].includes(key) ? "Use {n} for the number and {text} for caption text." : void 0,
+      desc: [
+        "equation",
+        "eqRef",
+        "figCaption",
+        "tblCaption",
+        "lstCaption"
+      ].includes(key) ? "Use {n} for the number and {text} for caption text." : void 0,
       control: {
         key,
         type: typeof this.getControlValue(key) === "boolean" ? "toggle" : "text"
@@ -1172,7 +1269,7 @@ var Suggest = class extends import_obsidian3.EditorSuggest {
     __publicField(this, "owner", owner);
   }
   onTrigger(end, editor) {
-    const query = editor.getLine(end.line).slice(0, end.ch).match(/-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[\w.:-]*$/)?.[0];
+    const query = editor.getLine(end.line).slice(0, end.ch).match(/-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ll]st|[Ss]ec):[\w.:-]*$/)?.[0];
     return query ? {
       start: { line: end.line, ch: end.ch - query.length },
       end,

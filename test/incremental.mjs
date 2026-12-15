@@ -249,3 +249,12 @@ test("renaming an automatic section updates duplicate anchors", () => {
   h.update({ changes: { from, to: from + 4, insert: "New" } });
   assert.ok(h.live.index.missing.has("sec:item-1"));
 });
+
+test("edits to Setext markers and multiline reference boundaries match fresh builds", () => {
+  const doc = "Intro\n\nMethods {#sec:m}\n=====\n\n[@sec:m;\n@sec:m]";
+  const h = harness(doc);
+  const from = doc.indexOf("=====");
+  h.update({ changes: { from, to: from + 5, insert: "-----" } });
+  h.update({ changes: { from: doc.lastIndexOf("@sec"), insert: " " } });
+  h.update({ changes: { from, to: from + 5, insert: "" } });
+});

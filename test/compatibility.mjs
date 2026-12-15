@@ -135,3 +135,60 @@ test("plural prefixes and separators are applied after range compression", () =>
   );
   assert.deepEqual(refs(i), ["Many 1-3+5", "Many 1;3&5", "Two 1+3"]);
 });
+
+test("listing styles and soft breaks render in order without mutating fenced code", () => {
+  const source = readFileSync(
+    new URL("../examples/Listing-test.md", import.meta.url),
+    "utf8",
+  ).replace(/\r?\n/g, "\r\n");
+  const i = index(source);
+  assert.deepEqual(
+    i.definitions.map((d) => d.id),
+    ["sec:methods", "lst:add", "lst:sub"],
+  );
+  assert.equal(
+    source.slice(i.refs.at(-1).from, i.refs.at(-1).to),
+    i.refs.at(-1).raw,
+  );
+  const root = new JSDOM().window.document.body;
+  root.innerHTML =
+    "<h1>Methods {#sec:methods}</h1><p>Listing: Add numbers {#lst:add}</p><p>Compare [@lst:add;<br>\n@lst:sub].</p>";
+  reading(root, i, 0, 14, () => {});
+  assert.equal(
+    root.querySelector(".pcr-lst").textContent,
+    "Listing 1: Add numbers",
+  );
+  root.innerHTML =
+    "<pre><code>y = 2</code></pre><p>Compare [@lst:add;<br>\n@lst:sub].</p>";
+  reading(root, i, 15, 25, () => {});
+  assert.equal(
+    root.querySelector(".pcr-lst").textContent,
+    "Listing 2: Subtract numbers",
+  );
+  assert.equal(root.querySelector("pre").textContent, "y = 2");
+  assert.equal(root.querySelector("p").textContent, "Compare lsts. 1, 2.");
+});
+test("listing metadata, chapter resets and syntax exclusions", () => {
+  const i = index(`---
+chapters: true
+listingTitle: Code
+lstPrefix: [sample, samples]
+---
+# A
+~~~{#lst:a caption="One"}
+[@lst:fake]
+~~~
+# B
+~~~{#lst:b caption="Two"}
+# Ignored
+~~~
+Listing: Not enabled {#lst:c}
+[@Lst:b]`);
+  assert.deepEqual(
+    i.definitions.map((d) => d.num),
+    ["1", "1.1", "2", "2.1"],
+  );
+  assert.deepEqual(refs(i), ["Sample 2.1"]);
+  assert.equal(i.options.lstCaption, "Code {n}: {text}");
+});
+import { readFileSync } from "node:fs";

@@ -165,6 +165,17 @@ function splice(
   // A delimiter can change interpretation arbitrarily far away.
   if (/[\x60]|^ {0,3}~{3}/m.test(before) || /[\x60]|^ {0,3}~{3}/m.test(after))
     return full();
+  // These forms depend on lines outside the edit range.
+  if (
+    i.multiline ||
+    i.numbering.codeBlockCaptions ||
+    [before, after].some((t) =>
+      /^ {0,3}(?:=+|-+)\s*$|;[ \t]*$|^[ \t]*-?@/m.test(t),
+    ) ||
+    (right.number < old.lines &&
+      /^ {0,3}(?:=+|-+)\s*$/.test(old.line(right.number + 1).text))
+  )
+    return full();
   const [rl, rh] = bounds(i.refs, s.map, from, to);
   const parsed = parse(after, true, i.numbering.autoEqnLabels);
   if (parsed.unclosed) return full();

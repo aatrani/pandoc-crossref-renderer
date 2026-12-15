@@ -10,6 +10,10 @@ const names: Record<keyof typeof defaults, string> = {
   eq: "Equations",
   fig: "Figures",
   tbl: "Tables",
+  lst: "Code listings",
+  lstCaption: "Listing caption",
+  lstPrefix: "Listing singular prefix",
+  lstPlural: "Listing plural prefix",
   sec: "Sections",
   live: "Live Preview",
   reading: "Reading view",
@@ -37,7 +41,13 @@ export class Settings extends PluginSettingTab {
   getSettingDefinitions(): SettingDefinitionControl[] {
     return Object.entries(names).map(([key, name]) => ({
       name,
-      desc: ["equation", "eqRef", "figCaption", "tblCaption"].includes(key)
+      desc: [
+        "equation",
+        "eqRef",
+        "figCaption",
+        "tblCaption",
+        "lstCaption",
+      ].includes(key)
         ? "Use {n} for the number and {text} for caption text."
         : undefined,
       control: {

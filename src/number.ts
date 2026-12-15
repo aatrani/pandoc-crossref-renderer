@@ -1,6 +1,6 @@
 import type { Definition, Numbering } from "./model.ts";
 export function numberDefinitions(input: Definition[], config: Numbering) {
-  const counts = { eq: 0, fig: 0, tbl: 0 },
+  const counts = { eq: 0, fig: 0, tbl: 0, lst: 0 },
     levels: number[] = [];
   return input.map((d) => {
     if (d.unnumbered) return d;
@@ -12,7 +12,7 @@ export function numberDefinitions(input: Definition[], config: Numbering) {
         ),
       };
     if (d.level <= config.chaptersDepth)
-      counts.eq = counts.fig = counts.tbl = 0;
+      counts.eq = counts.fig = counts.tbl = counts.lst = 0;
     if (!levels.length && config.numberSections)
       while (levels.length < d.level - 1) levels.push(1);
     while (levels.length < d.level) levels.push(0);

@@ -26,6 +26,22 @@ The preview accepts plain strings for `chapDelim`, `titleDelim`, `refDelim` and 
 
 Set `autoSectionLabels: true` to reference plain ATX headings by slug. For example, `## Next Step` becomes `[@sec:next-step]` and a second occurrence becomes `[@sec:next-step-1]`. Explicit identifiers such as `{#methods}` become `[@sec:methods]`. Prefer explicit IDs for headings with complex formatting or punctuation.
 
+### Code listings and multiline references
+
+Use fenced code with an identifier and quoted caption on the opener. Both backtick and tilde fences are supported.
+
+~~~~markdown
+~~~{#lst:add .python caption="Add numbers"}
+x = 1
+~~~
+~~~~
+
+Alternatively set `codeBlockCaptions: true` in YAML and put `Listing: Add numbers {#lst:add}` or `: Add numbers {#lst:add}` immediately before or after a fenced block, optionally separated by blank lines. Use one caption per block. Customize `listingTitle` and `lstPrefix` or change the listing controls in settings. Code contents remain literal.
+
+Single-line Setext headings underlined with equals signs or hyphens support section labels. Bracketed cross-references may wrap after a semicolon. See [the test note](examples/Listing-test.md) for both listing forms and a wrapped group.
+
+On Linux or WSL with a graphical session, Obsidian and Node on PATH, run `bash benchmark/obsidian-smoke.sh` after building. It opens a temporary vault in a separate profile, checks the rendered labels in Live Preview and Reading view, compares the source, then closes the test instance. The temporary files remain available for inspection.
+
 ### Numbering and reference examples
 
 Use `[-@eq:energy]` for the number alone and `[@Eq:energy]` to capitalize the configured prefix. With defaults these render as `1` and `Eq. 1`. The same forms work for figures, tables and sections. Identifier suffixes remain case-sensitive.
@@ -81,7 +97,7 @@ The sample includes intentional unresolved references. SVG export may need an SV
 
 ## Scope and verification
 
-The parser, counters, index and formatter are independent TypeScript modules in src. In Live Preview, prose edits parse the affected lines and map positions through CodeMirror changes. Selection changes use binary searches to reveal the relevant source ranges. Structural edits splice parsed tokens into the index, renumber affected categories and refresh dependent references. Two well-separated changes are parsed independently so moving an equation can skip the intervening text. Notes with more than 256 definitions and references combined use CodeMirror's visible ranges to limit widget creation. The index still covers the entire note.
+The parser, counters, index and formatter are independent TypeScript modules in src. In Live Preview, prose edits parse the affected lines and map positions through CodeMirror changes. Selection changes use binary searches to reveal the relevant source ranges. Structural edits splice parsed tokens into the index, renumber affected categories and refresh dependent references. Two well-separated changes are parsed independently so moving an equation can skip the intervening text. Notes without multiline references or fenced caption widgets and with more than 256 definitions and references combined use CodeMirror's visible ranges to limit widget creation. The index still covers the entire note.
 
 Structural edits can still require a document-wide pass over token positions and lookups. Changing definitions in chapter mode or editing headings with custom numbering can trigger a full rebuild. Editing YAML, code delimiters or ambiguous multiline boundaries can trigger a full rebuild. Transactions with more than two simultaneous edits share one enclosing parse range.
 
@@ -89,4 +105,4 @@ Reading view uses the full active preview text when available and falls back to 
 
 Automated coverage uses Node, CodeMirror state, simulated DOM fragments and an optional real filter. The guided note was also checked in Obsidian 1.15.1 on WSL2 with the default theme in Live Preview and Reading view. Checks included equation alignment, captions, navigation, completion, duplicate warnings, renumbering and undo. The note matched the original byte for byte after edits were reversed. PDF export, mobile, custom themes and unusually wide equations remain unverified. Alignment depends on adjacent math blocks in the rendered layout.
 
-This is a line-based subset of [pandoc-crossref](https://lierdakil.github.io/pandoc-crossref/). It skips fenced code, inline backticks and initial YAML. Use simple plain-text captions and labels. Nested Markdown, escaped or split text nodes, block quotes, embeds, indented code, rich captions, multiline citations, mixed bibliography/reference clusters, custom templates, section offsets and external metadata files are outside the supported subset. A caption line is sufficient to define a table. The plugin does not validate the preceding table. Unclosed display math can hide later definitions. Reading view requires a file and section information. Numbering can differ from export with unsupported options.
+This is a line-based subset of [pandoc-crossref](https://lierdakil.github.io/pandoc-crossref/). It skips fenced code, inline backticks and initial YAML. Use simple plain-text captions and labels. Nested Markdown, escaped or split text nodes, block quotes, embeds, indented code, rich captions, arbitrary citation line breaks, mixed bibliography/reference clusters, custom templates, section offsets and external metadata files are outside the supported subset. A caption line is sufficient to define a table. The plugin does not validate the preceding table. Unclosed display math can hide later definitions. Reading view requires a file and section information. Numbering can differ from export with unsupported options.

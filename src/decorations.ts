@@ -131,11 +131,18 @@ function additions(
     const widget = new Inline(d, current, visible?.index);
     if (d.kind === "sec") {
       const pos =
-        d.start + state.doc.lineAt(d.start).text.match(/^ *#+\s+/)![0].length;
+        d.start +
+        (state.doc.lineAt(d.start).text.match(/^ *#+\s+/)?.[0].length ?? 0);
       if (showSection(d, i.numbering))
         marks.push(Decoration.widget({ widget, side: 1, token: d }).range(pos));
       if (d.raw)
         marks.push(Decoration.replace({ token: d }).range(d.from, d.to));
+    } else if (d.fenced) {
+      marks.push(
+        Decoration.widget({ widget, side: -1, block: true, token: d }).range(
+          d.start,
+        ),
+      );
     } else if (!d.raw)
       marks.push(
         Decoration.widget({ widget, side: 1, token: d }).range(d.from),
@@ -197,7 +204,7 @@ type LiveState = Snapshot & {
 // Small notes can keep every decoration. For long notes construct only
 // the inline widgets in CodeMirror's rendered ranges, including its overscan.
 const large = (s: Snapshot) =>
-  s.index.definitions.length + s.index.refs.length > 256;
+  !s.index.multiline && s.index.definitions.length + s.index.refs.length > 256;
 export function viewportMarks(
   state: EditorState,
   s: Snapshot,

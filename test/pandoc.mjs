@@ -165,3 +165,28 @@ $$ 5 $$ {#eq:5}
     assert.equal(run(input), expected.join(" "));
   },
 );
+
+test(
+  "listings, Setext headings and multiline references match the filter",
+  { skip: !process.env.PANDOC_TEST },
+  () => {
+    const input = readFileSync(
+      new URL("../examples/Listing-test.md", import.meta.url),
+      "utf8",
+    );
+    const i = build(input, undefined, parse);
+    const labels = i.definitions
+      .filter((d) => d.kind === "lst")
+      .map((d) => caption(d, i.options));
+    const refs = i.refs.map((r) =>
+      format(r.ids, i, r.styles)
+        .map((p) => p.text)
+        .join(""),
+    );
+    assert.equal(
+      run(input),
+      `Check the numbered examples below. Methods ${labels[0]} x = 1 ${labels[1]} y = 2 ${refs[0]} and ${refs[1]} in ${refs[2]}. Compare ${refs[3]}.`,
+    );
+  },
+);
+import { readFileSync } from "node:fs";

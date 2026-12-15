@@ -11,6 +11,7 @@ export function parse(
   auto = false,
   header = fragment ? "" : frontmatter(source),
   autoSections = false,
+  codeCaptions = false,
 ) {
   const defs: Definition[] = [],
     refs: Reference[] = [];
@@ -21,11 +22,17 @@ export function parse(
     protectedSpans.push({ from, to: from + s.length });
     return mask(s);
   }
+  const fences = new Map<number, string>();
+  const fenceEnds = new Set<number>();
   let body = mask(header) + source.slice(header.length);
   body = body
     .replace(
       /^ {0,3}(\x60{3,}|~{3,})[^\n]*(?:\n|$)[\s\S]*?(?:^ {0,3}\1[\x60~]*[ \t]*\r?$|(?![\s\S]))/gm,
-      protect,
+      (block: string, ticks: string, from: number) => {
+        fences.set(from, block.split("\n", 1)[0].trimEnd());
+        fenceEnds.add(from + block.length - Number(block.endsWith("\r")));
+        return protect(block, ticks, from);
+      },
     )
     .replace(
       /(^|[^\x60])(\x60+)(?!\x60)[\s\S]*?[^\x60]\2(?!\x60)/g,
@@ -62,6 +69,27 @@ export function parse(
         level,
         num: "",
       });
+    }
+    const fence = fences.get(base);
+    if (fence && math < 0) {
+      const id = fence.match(/(?:\{|\s)#(lst:[^\s{}]+)/)?.[1];
+      const title = fence.match(/\bcaption=(?:"([^"]+)"|'([^']+)')/);
+      if (id && title && fence.includes("{")) {
+        add("lst", id, title[1] ?? title[2], base, fence.indexOf("{"));
+        defs[defs.length - 1].fenced = true;
+      }
+    }
+    if (codeCaptions && math < 0) {
+      const cap = s.match(/^ *(?:Listing)?:\s+(.+?)\s*\{#(lst:[^\s{}]+)\}\s*$/);
+      if (cap) {
+        const next =
+          offset +
+          (body.slice(offset).match(/^(?:[ \t]*\r?\n)*/)?.[0].length ?? 0);
+        const prev =
+          base - (body.slice(0, base).match(/\s*$/)?.[0].length ?? 0);
+        if (fences.has(next) || fenceEnds.has(prev))
+          add("lst", cap[2], cap[1], base, 0);
+      }
     }
     let rest = s;
     for (const m of s.matchAll(/\$\$/g)) {
@@ -116,7 +144,16 @@ export function parse(
       /^ *!\[(.*)\]\(.+\)[ \t]*\{#(fig:[^\s{}]+)(?:\s+[^{}]*)?\}\s*$/,
     );
     const tbl = rest.match(/^ *(?::|Table:)\s+(.*?)\s*\{#(tbl:[^\s{}]+)\}\s*$/);
-    const h = rest.match(/^ {0,3}(#{1,6})\s+(.*)$/);
+    const underline = lines[line + 1]?.match(/^ {0,3}(=+|-+)\s*$/);
+    const setext =
+      underline &&
+      /^ {0,3}[^\s\0#>|]/.test(rest) &&
+      !fig &&
+      !tbl &&
+      !/^[-=]+\s*$/.test(rest);
+    const h =
+      rest.match(/^ {0,3}(#{1,6})\s+(.*)$/) ??
+      (setext ? [rest, underline[1][0] === "=" ? "#" : "##", rest] : null);
     if (fig)
       add(
         "fig",
@@ -168,10 +205,20 @@ export function parse(
       add("sec", id, title, base, from, h[1].length);
       if (skip) defs[defs.length - 1].unnumbered = true;
     }
+    const width = rest.length;
+    if (/\[-?@[^\[\]]*$/.test(rest) && /;\s*$/.test(rest)) {
+      let next = line + 1;
+      while (next < lines.length && /^\s*-?@/.test(lines[next])) {
+        rest +=
+          (lines[next - 1].endsWith("\r") ? "\r\n" : "\n") +
+          lines[next].replace(/\r$/, "");
+        if (!/;\s*$/.test(lines[next++])) break;
+      }
+    }
     for (const m of rest.matchAll(
-      /\[-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[^\s;[\]\0]+(?:\s*;\s*-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ss]ec):[^\s;[\]\0]+)*\]/g,
+      /\[-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ll]st|[Ss]ec):[^\s;[\]\0]+(?:\s*;\s*-?@(?:[Ee]q|[Ff]ig|[Tt]bl|[Ll]st|[Ss]ec):[^\s;[\]\0]+)*\]/g,
     )) {
-      if (rest[m.index - 1] === "\\") continue;
+      if (m.index >= width || rest[m.index - 1] === "\\") continue;
       const from = base + m.index;
       const items = m[0].slice(1, -1).split(/\s*;\s*/);
       const styles = items.map((t) =>

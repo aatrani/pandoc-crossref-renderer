@@ -17,7 +17,7 @@ export function build(
   let meta: Record<string, unknown> = {};
   if (header)
     try {
-      const parsed = yaml(header.split("\n").slice(1, -1).join("\n"));
+      const parsed = yaml(header.split(/\r?\n/).slice(1, -1).join("\n"));
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
         meta = parsed as Record<string, unknown>;
     } catch {
@@ -39,15 +39,14 @@ export function build(
   for (const [key, out] of [
     ["figureTitle", "figCaption"],
     ["tableTitle", "tblCaption"],
+    ["listingTitle", "lstCaption"],
   ] as const)
     if (typeof meta[key] === "string")
       options[out] = meta[key] + " {n}: {text}";
-  if (typeof meta.titleDelim === "string") {
-    for (const key of ["figCaption", "tblCaption"] as const)
-      options[key] = options[key].replace(
-        "{n}:",
-        () => "{n}" + meta.titleDelim,
-      );
+  const titleDelim = meta.titleDelim;
+  if (typeof titleDelim === "string") {
+    for (const key of ["figCaption", "tblCaption", "lstCaption"] as const)
+      options[key] = options[key].replace("{n}:", () => "{n}" + titleDelim);
   }
   if (typeof meta.refDelim === "string") options.refDelim = meta.refDelim;
   if (typeof meta.lastDelim === "string") options.lastDelim = meta.lastDelim;
@@ -65,6 +64,7 @@ export function build(
     sectionsDepth:
       depth(meta.sectionsDepth, numberSections ? 0 : -1) || chapter,
     chaptersDepth: meta.chapters === true ? chapter : 0,
+    codeBlockCaptions: meta.codeBlockCaptions === true,
     autoEqnLabels: meta.autoEqnLabels === true,
   };
   const { defs, refs, protectedSpans, unclosed } = parse(
@@ -73,6 +73,7 @@ export function build(
     numbering.autoEqnLabels,
     header,
     numbering.autoSectionLabels,
+    numbering.codeBlockCaptions,
   );
   return assemble(
     numberDefinitions(defs, numbering),
@@ -106,6 +107,9 @@ export function assemble(
   return {
     definitions,
     lookup,
+    multiline:
+      definitions.some((d) => d.fenced) ||
+      refs.some((r) => r.raw.includes("\n")),
     duplicates,
     refs,
     options,

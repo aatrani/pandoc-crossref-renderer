@@ -6,7 +6,7 @@ export function candidate(root: HTMLElement) {
   return (
     /\[-?@/.test(text) ||
     text.includes("{#") ||
-    !!root.querySelector("h1,h2,h3,h4,h5,h6,.math-block,.math.is-block")
+    !!root.querySelector("h1,h2,h3,h4,h5,h6,pre,.math-block,.math.is-block")
   );
 }
 // Fragments are small compared with the full note. Seek to the first
@@ -39,6 +39,47 @@ export function reading(
     refs = section(i.refs, start, end);
   if (!defs.length && !refs.length) return;
   const doc = root.ownerDocument;
+  // Obsidian can insert BR elements at soft breaks within a citation.
+  for (const ref of refs) {
+    if (!ref.raw.includes("\n") || !enabled(ref.ids, i)) continue;
+    const lines = ref.raw.split(/\r?\n/).map((l) => l.trim());
+    for (const br of root.querySelectorAll("br")) {
+      const first = br.previousSibling;
+      if (
+        first?.nodeType !== 3 ||
+        !first.textContent?.trimEnd().endsWith(lines[0]) ||
+        br.closest("code,pre,a,.math")
+      )
+        continue;
+      let last: Node = first;
+      let count = 1;
+      while (count < lines.length && last.nextSibling?.nodeName === "BR") {
+        const next: Node | null = last.nextSibling.nextSibling;
+        if (
+          next?.nodeType !== 3 ||
+          !next.textContent?.trimStart().startsWith(lines[count])
+        )
+          break;
+        if (
+          count < lines.length - 1 &&
+          next.textContent.trim() !== lines[count]
+        )
+          break;
+        last = next;
+        count++;
+      }
+      if (count !== lines.length) continue;
+      const range = doc.createRange();
+      range.setStart(first, first.textContent.lastIndexOf(lines[0]));
+      range.setEnd(
+        last,
+        last.textContent!.indexOf(lines.at(-1)!) + lines.at(-1)!.length,
+      );
+      range.deleteContents();
+      range.insertNode(reference(doc, ref.ids, i, jump, ref.styles));
+      break;
+    }
+  }
   // Prune whole MathJax, code and link subtrees before touching text.
   const walker = doc.createTreeWalker(root, 5, {
     acceptNode(n) {
@@ -56,7 +97,7 @@ export function reading(
   // Match only indexed tokens and consume duplicates in document order.
   const byText = new Map<string, (() => HTMLElement)[]>();
   function add(raw: string, create: () => HTMLElement) {
-    const key = raw.trim();
+    const key = raw.trim().replace(/;\s+/g, "; ");
     if (!key) return;
     const queue = byText.get(key);
     if (queue) queue.push(create);
@@ -66,10 +107,15 @@ export function reading(
   const blocks = i.numbering.autoEqnLabels
     ? Array.from(root.querySelectorAll(".math-block,.math.is-block"))
     : [];
+  const codeBlocks = Array.from(root.querySelectorAll("pre"));
   let mathIndex = 0;
   for (const d of defs) {
     if (!i.options[d.kind]) continue;
-    if (d.kind === "sec") {
+    if (d.fenced) {
+      const pre = codeBlocks.shift();
+      if (pre && !pre.previousElementSibling?.matches(".pcr-lst"))
+        pre.before(label(doc, d, i));
+    } else if (d.kind === "sec") {
       const pos = headings.findIndex(
         (h) =>
           h.matches("h" + d.level) &&
@@ -95,7 +141,11 @@ export function reading(
       add(r.raw, () => reference(doc, r.ids, i, jump, r.styles));
   if (!byText.size) return;
   for (const queue of byText.values()) if (queue.length > 1) queue.reverse();
-  const tables = defs.filter((d) => d.kind === "tbl" && i.options.tbl);
+  const tables = defs.filter(
+    (d) =>
+      (d.kind === "tbl" || (d.kind === "lst" && !d.fenced)) &&
+      i.options[d.kind],
+  );
   const matcher = tables.length
     ? new RegExp(
         tables
@@ -112,7 +162,7 @@ export function reading(
     const fragment = doc.defaultView?.createFragment?.() ?? createFragment();
     const equations: HTMLElement[] = [];
     for (const m of text.matchAll(matcher)) {
-      const create = byText.get(m[0])?.pop();
+      const create = byText.get(m[0].replace(/;\s+/g, "; "))?.pop();
       if (!create) continue;
       if (m.index > offset) fragment.append(text.slice(offset, m.index));
       const widget = create();
@@ -137,4 +187,4 @@ export function reading(
     }
   }
 }
-const marker = /\[-?@[^[\]\n]+\]|\{[^{}\n]+\}/g;
+const marker = /\[-?@[^[\]]+\]|\{[^{}\n]+\}/g;
