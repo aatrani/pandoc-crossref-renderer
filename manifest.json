@@ -1,7 +1,7 @@
 {
   "id": "pandoc-crossref-renderer",
   "name": "Pandoc Crossref Renderer",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "minAppVersion": "1.6.0",
   "description": "Number academic figures, equations, tables, code listings and sections in Pandoc Markdown.",
   "author": "Pandoc Crossref Renderer contributors",

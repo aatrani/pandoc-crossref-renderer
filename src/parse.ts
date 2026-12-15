@@ -206,7 +206,7 @@ export function parse(
       if (skip) defs[defs.length - 1].unnumbered = true;
     }
     const width = rest.length;
-    if (/\[-?@[^\[\]]*$/.test(rest) && /;\s*$/.test(rest)) {
+    if (/\[-?@[^[\]]*$/.test(rest) && /;\s*$/.test(rest)) {
       let next = line + 1;
       while (next < lines.length && /^\s*-?@/.test(lines[next])) {
         rest +=
