@@ -3,7 +3,7 @@ import type { Index } from "./index.ts";
 import { kindOf, type Definition } from "./model.ts";
 export type Jump = (d: Definition) => void;
 export function span(doc: Document) {
-  return doc.createDocumentFragment().createSpan();
+  return doc.defaultView?.createSpan?.() ?? createSpan();
 }
 export function enabled(ids: string[], i: Index) {
   return ids.every((id) => i.options[kindOf(id)]);

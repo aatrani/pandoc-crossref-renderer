@@ -533,7 +533,7 @@ function format(ids, index) {
 
 // src/render.ts
 function span(doc) {
-  return doc.createDocumentFragment().createSpan();
+  return doc.defaultView?.createSpan?.() ?? createSpan();
 }
 function enabled(ids, i) {
   return ids.every((id) => i.options[kindOf(id)]);
@@ -871,7 +871,7 @@ function reading(root, i, start2, end, jump, standalone) {
   for (const node of nodes) {
     const text = node.data;
     let offset = 0;
-    const fragment = doc.createDocumentFragment();
+    const fragment = doc.defaultView?.createFragment?.() ?? createFragment();
     const equations = [];
     for (const m of text.matchAll(matcher)) {
       const create = byText.get(m[0])?.pop();

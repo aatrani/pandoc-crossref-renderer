@@ -94,7 +94,7 @@ export function reading(
   for (const node of nodes) {
     const text = node.data;
     let offset = 0;
-    const fragment = doc.createDocumentFragment();
+    const fragment = doc.defaultView?.createFragment?.() ?? createFragment();
     const equations: HTMLElement[] = [];
     for (const m of text.matchAll(matcher)) {
       const create = byText.get(m[0])?.pop();
