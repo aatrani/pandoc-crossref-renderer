@@ -81,9 +81,9 @@ Use Node 24 and npm. Run `npm ci`, `npm test`, then `npm run build` from the rep
 
 The Obsidian plugin requires Obsidian 1.6.0 or newer. Pandoc and its filter are optional external tools for export and integration tests. The build and test environment uses Node.js 24 or newer with npm. No Python packages are required.
 
-The reference environment uses [Pandoc 3.14](https://github.com/jgm/pandoc/releases/tag/3.14) and [pandoc-crossref v0.3.26b](https://github.com/lierdakil/pandoc-crossref/releases/tag/v0.3.26b). This filter reports version 0.3.26 and was built with Pandoc 3.14. The integration suite accepts these or newer versions and checks that the filter build version matches the running Pandoc exactly. The compatibility workflow pins both Linux x64 release archives and checks their SHA-256 digests.
+The compatibility workflow tests [Pandoc 3.14](https://github.com/jgm/pandoc/releases/tag/3.14) with [crossref v0.3.26b](https://github.com/lierdakil/pandoc-crossref/releases/tag/v0.3.26b) and [Pandoc 3.15](https://github.com/jgm/pandoc/releases/tag/3.15) with [crossref v0.3.27](https://github.com/lierdakil/pandoc-crossref/releases/tag/v0.3.27). The suite checks that the filter build version matches the running Pandoc exactly. Both Linux x64 archive pairs are pinned by SHA-256.
 
-Run `PANDOC_TEST=1 npm test` on Linux or `$env:PANDOC_TEST=1; npm test` in Windows PowerShell. On Windows the tests use the default WSL distribution. Put Pandoc on PATH. Tests look for pandoc-crossref on PATH first and fall back to `~/.cabal/bin/pandoc-crossref`. If using the fallback for the export command below, replace `--filter pandoc-crossref` with `--filter ~/.cabal/bin/pandoc-crossref` in your Linux shell.
+Run `PANDOC_TEST=1 npm test` on Linux or `$env:PANDOC_TEST=1; npm test` in Windows PowerShell. On Windows the tests use WSL by default. To run native binaries, set both `PANDOC_BIN` and `CROSSREF_BIN` to their executable paths before running the tests. In Linux or WSL, tests look for pandoc-crossref on PATH first and fall back to `~/.cabal/bin/pandoc-crossref`.
 
 The suite checks version compatibility and compares plain-text output for equations, sections, chapter resets, automatic labels, figure captions, grouped references and custom delimiters. Running without PANDOC_TEST skips the external checks.
 

@@ -12,6 +12,17 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - pandoc: '3.14'
+            crossref: '0.3.26b'
+            pandoc-sha: c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8
+            crossref-sha: 4ba5c4b2e265a72f6f7eff490d7e4f17dbffd0e24be8fad45121b060f91aa8c9
+          - pandoc: '3.15'
+            crossref: '0.3.27'
+            pandoc-sha: b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac
+            crossref-sha: a986024a9828d6766f0d57509ee49bcf151265dfbadeb0f92143fc987ef7cc66
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,13 +34,13 @@ jobs:
       - name: Install verified Pandoc and crossref releases
         working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL --retry 3 https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz -o pandoc.tar.gz
-          curl -fsSL --retry 3 https://github.com/lierdakil/pandoc-crossref/releases/download/v0.3.26b/pandoc-crossref-Linux-X64.tar.xz -o crossref.tar.xz
-          echo "c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8  pandoc.tar.gz" | sha256sum -c -
-          echo "4ba5c4b2e265a72f6f7eff490d7e4f17dbffd0e24be8fad45121b060f91aa8c9  crossref.tar.xz" | sha256sum -c -
+          curl -fsSL --retry 3 https://github.com/jgm/pandoc/releases/download/${{ matrix.pandoc }}/pandoc-${{ matrix.pandoc }}-linux-amd64.tar.gz -o pandoc.tar.gz
+          curl -fsSL --retry 3 https://github.com/lierdakil/pandoc-crossref/releases/download/v${{ matrix.crossref }}/pandoc-crossref-Linux-X64.tar.xz -o crossref.tar.xz
+          echo "${{ matrix.pandoc-sha }}  pandoc.tar.gz" | sha256sum -c -
+          echo "${{ matrix.crossref-sha }}  crossref.tar.xz" | sha256sum -c -
           tar -xzf pandoc.tar.gz
-          tar -xJf crossref.tar.xz -C pandoc-3.14/bin
-          echo "$PWD/pandoc-3.14/bin" >> "$GITHUB_PATH"
+          tar -xJf crossref.tar.xz -C pandoc-${{ matrix.pandoc }}/bin
+          echo "$PWD/pandoc-${{ matrix.pandoc }}/bin" >> "$GITHUB_PATH"
       - run: npm test
         env:
           PANDOC_TEST: "1"

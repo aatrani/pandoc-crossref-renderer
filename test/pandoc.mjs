@@ -25,6 +25,15 @@ test("Pandoc filter output", { skip: !process.env.PANDOC_TEST }, () => {
 });
 
 function execute(script, input) {
+  if (process.env.PANDOC_BIN && process.env.CROSSREF_BIN) {
+    const [command, args] =
+      script === "pandoc --version"
+        ? [process.env.PANDOC_BIN, ["--version"]]
+        : script === '"$filter" --version'
+          ? [process.env.CROSSREF_BIN, ["--version"]]
+          : [process.env.PANDOC_BIN, ["-F", process.env.CROSSREF_BIN, "-t", "plain", "--wrap=none"]];
+    return checked(spawnSync(command, args, { input, encoding: "utf8", timeout: 30000 }));
+  }
   const args = [
     process.platform === "win32" ? "-lc" : "-c",
     'filter=$(command -v pandoc-crossref || printf "%s" "$HOME/.cabal/bin/pandoc-crossref"); ' +
@@ -36,6 +45,9 @@ function execute(script, input) {
     win ? ["--exec", "sh", ...args] : args,
     { input, encoding: "utf8", timeout: 30000 },
   );
+  return checked(p);
+}
+function checked(p) {
   assert.ifError(p.error);
   assert.equal(p.status, 0, p.stderr);
   assert.doesNotMatch(p.stderr, /not supported|undefined cross-reference/i);
